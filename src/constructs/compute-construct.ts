@@ -113,6 +113,7 @@ export class ComputeConstruct extends Construct {
     this.repository = new ecr.Repository(this, "Repository", {
       emptyOnDelete: !protectedEnvironment,
       imageScanOnPush: true,
+      imageTagMutability: ecr.TagMutability.IMMUTABLE,
       lifecycleRules: [{ maxImageCount: 10 }],
       removalPolicy,
       repositoryName: serviceName,
@@ -263,6 +264,7 @@ export class ComputeConstruct extends Construct {
       },
       image,
       logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: "rag-api" }),
+      readonlyRootFilesystem: true,
       ...falconContainerOptions,
     });
 
@@ -305,6 +307,7 @@ export class ComputeConstruct extends Construct {
           REVIEW_CONCURRENCY: String(REVIEW_CONCURRENCY),
         },
         image,
+        readonlyRootFilesystem: true,
         logging: ecs.LogDrivers.awsLogs({
           logGroup,
           streamPrefix: REVIEW_CONTAINER_NAME,

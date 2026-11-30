@@ -26,6 +26,7 @@ interface CloudFormationResource {
 interface TaskContainer {
   Environment?: Array<{ Name: string; Value: unknown }>;
   Image?: unknown;
+  ReadonlyRootFilesystem?: boolean;
   Secrets?: Array<{ Name: string; ValueFrom: unknown }>;
 }
 
@@ -107,6 +108,28 @@ describe("two-phase API activation", () => {
 });
 
 describe("immutable x86-64 task images", () => {
+  it("prevents ECR image tags from being overwritten", () => {
+    const repositories = Object.values(
+      synthesize("dev").findResources("AWS::ECR::Repository"),
+    );
+
+    expect(repositories).not.toHaveLength(0);
+    for (const repository of repositories) {
+      expect(repository.Properties?.ImageTagMutability).toBe("IMMUTABLE");
+    }
+  });
+
+  it("uses read-only root filesystems for every ECS container", () => {
+    const taskDefinitions = Object.values(
+      synthesize("dev").findResources("AWS::ECS::TaskDefinition"),
+    ) as CloudFormationResource[];
+
+    expect(taskDefinitions).not.toHaveLength(0);
+    for (const container of taskDefinitions.flatMap(containersOf)) {
+      expect(container.ReadonlyRootFilesystem).toBe(true);
+    }
+  });
+
   it("sets Linux x86-64 on the API, requirement review, and bootstrap task definitions", () => {
     const template = synthesize("dev");
 
