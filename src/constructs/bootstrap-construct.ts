@@ -85,6 +85,7 @@ export class BootstrapConstruct extends Construct {
         "data_embeddings_storage.database.bootstrap",
       ],
       image: ecs.ContainerImage.fromEcrRepository(props.repository, imageTag),
+      readonlyRootFilesystem: true,
       logging: ecs.LogDrivers.awsLogs({
         logGroup,
         streamPrefix: "bootstrap",
