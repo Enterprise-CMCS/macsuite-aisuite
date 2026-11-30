@@ -53,4 +53,25 @@ describe("api gateway + waf", () => {
     template.hasResourceProperties("AWS::WAFv2::WebACL", { Scope: "REGIONAL" });
     template.resourceCountIs("AWS::WAFv2::WebACLAssociation", 1);
   });
+
+  it("counts requests matched by the managed body-size rule", () => {
+    template.hasResourceProperties("AWS::WAFv2::WebACL", {
+      Rules: Match.arrayWith([
+        Match.objectLike({
+          Statement: {
+            ManagedRuleGroupStatement: {
+              Name: "AWSManagedRulesCommonRuleSet",
+              VendorName: "AWS",
+              RuleActionOverrides: [
+                {
+                  Name: "SizeRestrictions_BODY",
+                  ActionToUse: { Count: {} },
+                },
+              ],
+            },
+          },
+        }),
+      ]),
+    });
+  });
 });

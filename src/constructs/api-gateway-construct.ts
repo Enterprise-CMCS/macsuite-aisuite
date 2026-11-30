@@ -200,6 +200,16 @@ export class ApiGatewayConstruct extends Construct {
             managedRuleGroupStatement: {
               name: ruleName,
               vendorName: "AWS",
+              ...(ruleName === "AWSManagedRulesCommonRuleSet"
+                ? {
+                    ruleActionOverrides: [
+                      {
+                        name: "SizeRestrictions_BODY",
+                        actionToUse: { count: {} },
+                      },
+                    ],
+                  }
+                : undefined),
             },
           },
           visibilityConfig: visibility(ruleName),
