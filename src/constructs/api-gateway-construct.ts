@@ -106,6 +106,15 @@ export class ApiGatewayConstruct extends Construct {
     });
     apiAccount.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
 
+    const backendClientCertificate = new apigateway.CfnClientCertificate(
+      this,
+      "BackendClientCertificate",
+      {
+        description: `AISuite ${name} certificate for API Gateway backend authentication.`,
+      },
+    );
+    backendClientCertificate.applyRemovalPolicy(removalPolicy);
+
     this.api = new apigateway.RestApi(this, "Api", {
       cloudWatchRole: false,
       deploy: true,
@@ -114,6 +123,8 @@ export class ApiGatewayConstruct extends Construct {
           accessLogGroup,
         ),
         accessLogFormat: apigateway.AccessLogFormat.jsonWithStandardFields(),
+        clientCertificateId:
+          backendClientCertificate.attrClientCertificateId,
         loggingLevel: apigateway.MethodLoggingLevel.ERROR,
         methodOptions: {
           "/*/*": {

@@ -4,7 +4,6 @@ import {
   AWS_ACCOUNT_IDS,
   DEFAULT_REGION,
   DEPLOYMENT_ENVIRONMENT_ALB_CERTIFICATE_ARN,
-  DEPLOYMENT_ENVIRONMENT_MANIFEST_NOTIFICATION_QUEUE,
   DEPLOYMENT_ENVIRONMENT_NAMES,
   DEPLOYMENT_ENVIRONMENT_VPC_NAME,
   DEPLOYMENT_ENVIRONMENT_VPN_SECURITY_GROUP_ID,
@@ -13,6 +12,8 @@ import {
   FALCON_IMAGE_ENV_KEY,
   FALCON_REGISTRY_SECRET_ENV_KEY,
   FALCON_SECRET_NAME,
+  MULESOFT_ALERT_EMAIL_ENV_KEY,
+  MULESOFT_USER_NAME_ENV_KEY,
   getDeploymentConfig,
   resolveAccountId,
 } from "../src/deployment-config";
@@ -27,6 +28,8 @@ describe("deployment config", () => {
     delete process.env[FALCON_ENABLED_ENV_KEY];
     delete process.env[FALCON_IMAGE_ENV_KEY];
     delete process.env[FALCON_REGISTRY_SECRET_ENV_KEY];
+    delete process.env[MULESOFT_ALERT_EMAIL_ENV_KEY];
+    delete process.env[MULESOFT_USER_NAME_ENV_KEY];
   });
 
   it("builds a namespaced stack config for a known environment", () => {
@@ -105,17 +108,18 @@ describe("deployment config", () => {
     }
   });
 
-  it("maps dev to the externally provisioned MuleSoft notification queue and KMS key", () => {
-    expect(DEPLOYMENT_ENVIRONMENT_MANIFEST_NOTIFICATION_QUEUE.dev).toEqual({
-      deadLetterQueueName: "macsuite-aisuite-dev-mulesoft-sqs-dlq",
-      kmsKeyArn:
-        "arn:aws:kms:us-east-1:205501819586:key/626ce0e6-6103-4699-a587-534db33232e2",
-      queueName: "macsuite-aisuite-dev-mulesoft-sqs-queue",
+  it("configures MuleSoft integration without committing alert or ARN values", () => {
+    expect(getDeploymentConfig("dev")).toMatchObject({
+      muleSoftAlertSubscriptionEndpoint: undefined,
+      muleSoftUserName: "mule_aws_si_suite_iam_user",
     });
-    expect(getDeploymentConfig("dev").manifestNotificationQueue).toEqual(
-      DEPLOYMENT_ENVIRONMENT_MANIFEST_NOTIFICATION_QUEUE.dev,
-    );
-    expect(getDeploymentConfig("qa").manifestNotificationQueue).toBeUndefined();
+
+    process.env[MULESOFT_ALERT_EMAIL_ENV_KEY] = "alerts@example.com";
+    process.env[MULESOFT_USER_NAME_ENV_KEY] = "mulesoft-user";
+    expect(getDeploymentConfig("dev")).toMatchObject({
+      muleSoftAlertSubscriptionEndpoint: "alerts@example.com",
+      muleSoftUserName: "mulesoft-user",
+    });
   });
 
   it("names the central access-logs bucket per account and region", () => {

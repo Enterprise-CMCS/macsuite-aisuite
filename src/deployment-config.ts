@@ -59,28 +59,6 @@ export const DEPLOYMENT_ENVIRONMENT_ALB_CERTIFICATE_ARN: Partial<
 };
 
 /**
- * Optional externally provisioned MuleSoft SQS queues (e.g. from
- * `macsuite-aisuite-<env>-infra-mulesoft-kms-sqs-sns-stack`). When omitted for
- * an environment, `IngestWorkflowConstruct` provisions its own queues.
- */
-export interface ExternalNotificationQueueConfig {
-  deadLetterQueueName: string;
-  kmsKeyArn?: string;
-  queueName: string;
-}
-
-export const DEPLOYMENT_ENVIRONMENT_MANIFEST_NOTIFICATION_QUEUE: Partial<
-  Record<DeploymentEnvironmentName, ExternalNotificationQueueConfig>
-> = {
-  dev: {
-    deadLetterQueueName: "macsuite-aisuite-dev-mulesoft-sqs-dlq",
-    kmsKeyArn:
-      "arn:aws:kms:us-east-1:205501819586:key/626ce0e6-6103-4699-a587-534db33232e2",
-    queueName: "macsuite-aisuite-dev-mulesoft-sqs-queue",
-  },
-};
-
-/**
  * Explicit AISuite AWS account IDs (CloudTamer aisuite-non-prod / aisuite-prod).
  * Runtime env overrides (`AISUITE_NONPROD_ACCOUNT_ID` /
  * `AISUITE_PROD_ACCOUNT_ID`) win when set (CI / local override).
@@ -115,6 +93,8 @@ export const FALCON_ENABLED_ENV_KEY = "AISUITE_FALCON_ENABLED";
 export const FALCON_IMAGE_ENV_KEY = "AISUITE_FALCON_IMAGE";
 export const FALCON_REGISTRY_SECRET_ENV_KEY =
   "AISUITE_FALCON_REGISTRY_SECRET_NAME";
+export const MULESOFT_ALERT_EMAIL_ENV_KEY = "AISUITE_MULESOFT_ALERT_EMAIL";
+export const MULESOFT_USER_NAME_ENV_KEY = "AISUITE_MULESOFT_USER_NAME";
 
 export interface FalconConfig {
   image: string;
@@ -152,8 +132,10 @@ export interface DeploymentConfig {
   vpnSecurityGroupId?: string;
   /** Optional ARN of an ACM certificate to use for the ALB HTTPS listener. */
   albCertificateArn?: string;
-  /** Externally managed MuleSoft notification queue config, when pre-provisioned outside this stack. */
-  manifestNotificationQueue?: ExternalNotificationQueueConfig;
+  /** Optional email endpoint for MuleSoft SQS CloudWatch alarms. */
+  muleSoftAlertSubscriptionEndpoint?: string;
+  /** Existing IAM user receiving the MuleSoft SQS consume credentials. */
+  muleSoftUserName: string;
   /**
    * Hostname covered by the ALB certificate. API Gateway validates the ALB TLS
    * certificate against the integration URI host, so set this when the ALB DNS
@@ -221,8 +203,11 @@ export function getDeploymentConfig(
     vpcName: DEPLOYMENT_ENVIRONMENT_VPC_NAME[environmentName],
     vpnSecurityGroupId: DEPLOYMENT_ENVIRONMENT_VPN_SECURITY_GROUP_ID[environmentName],
     albCertificateArn: DEPLOYMENT_ENVIRONMENT_ALB_CERTIFICATE_ARN[environmentName],
-    manifestNotificationQueue:
-      DEPLOYMENT_ENVIRONMENT_MANIFEST_NOTIFICATION_QUEUE[environmentName],
+    muleSoftAlertSubscriptionEndpoint:
+      process.env[MULESOFT_ALERT_EMAIL_ENV_KEY]?.trim() || undefined,
+    muleSoftUserName:
+      process.env[MULESOFT_USER_NAME_ENV_KEY]?.trim() ||
+      "mule_aws_si_suite_iam_user",
     accessLogsBucketName: `cms-cloud-${resolveAccountId(accountTier)}-${DEFAULT_REGION}-access-logs`,
     albHostName:
       process.env.AISUITE_ALB_HOST_NAME?.trim() ||

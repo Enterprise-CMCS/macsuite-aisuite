@@ -12,6 +12,7 @@ import {
   IngestWorkflowConstruct,
   MANIFEST_RUN_PREFIXES,
 } from "./constructs/ingest-workflow-construct";
+import { MuleSoftIntegrationConstruct } from "./constructs/mulesoft-integration-construct";
 import { NetworkingConstruct } from "./constructs/networking-construct";
 import { PreProcessingLambdaConstruct } from "./constructs/pre-processing-lambda-construct";
 import { SecretsConstruct } from "./constructs/secrets-construct";
@@ -107,10 +108,18 @@ export class AisuiteInfrastructureStack extends cdk.Stack {
       vpc: networking.vpc,
     });
 
+    const muleSoft = new MuleSoftIntegrationConstruct(
+      this,
+      "MuleSoftIntegration",
+      { deploymentConfig },
+    );
+
     const ingestWorkflow = new IngestWorkflowConstruct(this, "IngestWorkflow", {
       cluster: compute.cluster,
       deploymentConfig,
       embeddingsFunction: embeddings.function,
+      notificationDeadLetterQueue: muleSoft.deadLetterQueue,
+      notificationQueue: muleSoft.notificationQueue,
       preProcessingFunction: preProcessing.function,
       reviewContainer: compute.reviewContainer,
       reviewSecurityGroup: networking.appSecurityGroup,
@@ -217,6 +226,23 @@ export class AisuiteInfrastructureStack extends cdk.Stack {
       description:
         "Dead-letter queue for manifest notifications MuleSoft failed to process.",
       value: ingestWorkflow.notificationDeadLetterQueue.queueUrl,
+    });
+
+    new cdk.CfnOutput(this, "ManifestNotificationDeadLetterQueueArn", {
+      description:
+        "ARN of the dead-letter queue for MuleSoft manifest notifications.",
+      value: ingestWorkflow.notificationDeadLetterQueue.queueArn,
+    });
+
+    new cdk.CfnOutput(this, "MuleSoftAlertTopicArn", {
+      description: "ARN of the encrypted MuleSoft SQS alert topic.",
+      value: muleSoft.alertTopic.topicArn,
+    });
+
+    new cdk.CfnOutput(this, "MuleSoftCredentialsSecretArn", {
+      description:
+        "Secrets Manager ARN containing MuleSoft SQS IAM access credentials.",
+      value: muleSoft.credentialsSecret.secretArn,
     });
 
     new cdk.CfnOutput(this, "AppTaskRoleArn", {

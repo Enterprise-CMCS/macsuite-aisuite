@@ -60,7 +60,7 @@ export class DatabaseConstruct extends Construct {
     this.instance = new rds.DatabaseInstance(this, "RagDatabase", {
       allocatedStorage: 100,
       backupRetention: cdk.Duration.days(protectedEnvironment ? 14 : 7),
-      cloudwatchLogsExports: ["postgresql"],
+      cloudwatchLogsExports: ["postgresql", "upgrade"],
       cloudwatchLogsRetention: logs.RetentionDays.ONE_MONTH,
       credentials: rds.Credentials.fromSecret(props.dbSecret),
       databaseName: DATABASE_NAME,

@@ -3,7 +3,6 @@ import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as events from "aws-cdk-lib/aws-events";
 import * as targets from "aws-cdk-lib/aws-events-targets";
-import * as kms from "aws-cdk-lib/aws-kms";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as sqs from "aws-cdk-lib/aws-sqs";
@@ -117,6 +116,8 @@ export interface IngestWorkflowConstructProps {
   cluster: ecs.ICluster;
   deploymentConfig: DeploymentConfig;
   embeddingsFunction: lambda.IFunction;
+  notificationDeadLetterQueue: sqs.IQueue;
+  notificationQueue: sqs.IQueue;
   preProcessingFunction: lambda.IFunction;
   reviewContainer: ecs.ContainerDefinition;
   reviewSecurityGroup: ec2.ISecurityGroup;
@@ -144,65 +145,15 @@ export class IngestWorkflowConstruct extends Construct {
   ) {
     super(scope, id);
 
-    const { manifestNotificationQueue, name, protectedEnvironment } =
-      props.deploymentConfig;
+    const { name, protectedEnvironment } = props.deploymentConfig;
     const prefix = `${APPLICATION_NAME}-${name}`;
     const stateMachineName = `${prefix}-manifest-ingest`;
     const removalPolicy = protectedEnvironment
       ? cdk.RemovalPolicy.RETAIN
       : cdk.RemovalPolicy.DESTROY;
 
-    const stack = cdk.Stack.of(this);
-    const externalNotificationKey = manifestNotificationQueue?.kmsKeyArn
-      ? kms.Key.fromKeyArn(
-          this,
-          "NotificationQueueKey",
-          manifestNotificationQueue.kmsKeyArn,
-        )
-      : undefined;
-
-    if (manifestNotificationQueue) {
-      this.notificationDeadLetterQueue = sqs.Queue.fromQueueArn(
-        this,
-        "NotificationDeadLetterQueue",
-        stack.formatArn({
-          resource: manifestNotificationQueue.deadLetterQueueName,
-          service: "sqs",
-        }),
-      );
-      this.notificationQueue = sqs.Queue.fromQueueArn(
-        this,
-        "NotificationQueue",
-        stack.formatArn({
-          resource: manifestNotificationQueue.queueName,
-          service: "sqs",
-        }),
-      );
-    } else {
-      this.notificationDeadLetterQueue = new sqs.Queue(
-        this,
-        "NotificationDeadLetterQueue",
-        {
-          encryption: sqs.QueueEncryption.SQS_MANAGED,
-          enforceSSL: true,
-          queueName: `${prefix}-manifest-notifications-dlq`,
-          removalPolicy,
-          retentionPeriod: cdk.Duration.days(14),
-        },
-      );
-      this.notificationQueue = new sqs.Queue(this, "NotificationQueue", {
-        deadLetterQueue: {
-          maxReceiveCount: 5,
-          queue: this.notificationDeadLetterQueue,
-        },
-        encryption: sqs.QueueEncryption.SQS_MANAGED,
-        enforceSSL: true,
-        queueName: `${prefix}-manifest-notifications`,
-        removalPolicy,
-        retentionPeriod: cdk.Duration.days(14),
-        visibilityTimeout: cdk.Duration.minutes(5),
-      });
-    }
+    this.notificationDeadLetterQueue = props.notificationDeadLetterQueue;
+    this.notificationQueue = props.notificationQueue;
 
     const logGroup = new logs.LogGroup(this, "LogGroup", {
       logGroupName: `/aws/vendedlogs/states/${stateMachineName}`,
@@ -447,19 +398,6 @@ export class IngestWorkflowConstruct extends Construct {
     );
     this.notificationQueue.grantSendMessages(this.terminalNotificationFunction);
     this.stateMachine.grantRead(this.terminalNotificationFunction);
-
-    if (externalNotificationKey) {
-      for (const grantee of [
-        this.stateMachine,
-        this.terminalNotificationFunction,
-      ]) {
-        externalNotificationKey.grant(
-          grantee,
-          "kms:Decrypt",
-          "kms:GenerateDataKey*",
-        );
-      }
-    }
 
     this.terminalExecutionRule = new events.Rule(
       this,
