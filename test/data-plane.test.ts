@@ -129,10 +129,17 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
         EnableCloudwatchLogsExports: ["postgresql", "upgrade"],
         StorageEncrypted: true,
       });
-      template.hasResourceProperties("AWS::Logs::LogGroup", {
-        LogGroupName: Match.stringLikeRegexp(
-          `/rds/aisuite-${environmentName}-.*\\/postgresql$`,
-        ),
+      template.hasResourceProperties("Custom::LogRetention", {
+        LogGroupName: {
+          "Fn::Join": [
+            "",
+            [
+              "/aws/rds/instance/",
+              { Ref: Match.anyValue() },
+              "/postgresql",
+            ],
+          ],
+        },
         RetentionInDays: 30,
       });
       template.resourceCountIs("AWS::SecretsManager::Secret", 3);
