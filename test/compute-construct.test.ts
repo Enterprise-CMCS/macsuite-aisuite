@@ -1,6 +1,6 @@
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AisuiteInfrastructureStack } from "../src/aisuite-infrastructure-stack";
 import {
@@ -11,6 +11,7 @@ import {
 import { STUB_VPC_CONTEXT_KEY } from "../src/constructs/networking-construct";
 import {
   DEPLOYMENT_ENVIRONMENT_NAMES,
+  FALCON_ENABLED_ENV_KEY,
   type DeploymentEnvironmentName,
   getDeploymentConfig,
 } from "../src/deployment-config";
@@ -25,6 +26,7 @@ const EXPECTED_OUTPUTS = [
 function synthesize(environmentName: DeploymentEnvironmentName): Template {
   const app = new cdk.App({ context: { [STUB_VPC_CONTEXT_KEY]: true } });
   const config = getDeploymentConfig(environmentName);
+  delete config.falcon;
   const stack = new AisuiteInfrastructureStack(app, config.stackName, {
     deploymentConfig: config,
     env: config.awsEnvironment,
@@ -170,7 +172,10 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
   (environmentName) => {
     const serviceName = `aisuite-${environmentName}-rag-api`;
 
+    afterEach(() => vi.unstubAllEnvs());
+
     it("runs the API on a Fargate service in its own cluster", () => {
+      vi.stubEnv(FALCON_ENABLED_ENV_KEY, "true");
       const template = synthesize(environmentName);
 
       template.hasResourceProperties("AWS::ECS::Cluster", {
