@@ -12,13 +12,9 @@ Fargate requirement review task), an SQS queue that notifies MuleSoft, and
 private RDS Postgres with pgvector. S3, Secrets Manager, ECR, SQS, Step
 Functions, and Bedrock sit outside the VPC but in the same account/region.
 
-![AISuite Phase 2 architecture](../../docs/aisuite-phase2-architecture.drawio.png)
+![AISuite Phase 2 architecture](../../docs/SISuite-Arch.png)
 
 *Alt text: AWS reference architecture for AISuite Phase 2 VPC, ECS, RDS, S3, and Bedrock.*
-
-Open or edit the diagram in [diagrams.net](https://app.diagrams.net/) by loading
-`docs/aisuite-phase2-architecture.drawio.png` (PNG with embedded draw.io XML).
-See also the [repo root README](../../README.md#architecture).
 
 ### Pipeline data-flow
 
