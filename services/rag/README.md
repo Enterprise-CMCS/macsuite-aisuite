@@ -365,6 +365,13 @@ The Step Functions execution, named after `requestKey`, then:
    with `error` and `statusPath` (`/manifest/<requestKey>`) instead. Delivery is
    at least once, so consumers should dedupe on `requestKey` + `status`.
 
+The stack provisions credentials, not SQS permissions, for the existing MuleSoft
+IAM user. Before enabling the consumer, have the IAM owner verify
+`sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:ChangeMessageVisibility`,
+`sqs:GetQueueAttributes`, and `sqs:GetQueueUrl` on the notification queue and,
+if MuleSoft processes dead letters, on the DLQ. Use the stack outputs
+`ManifestNotificationQueueArn` and `ManifestNotificationDeadLetterQueueArn`.
+
 MuleSoft then calls `GET /manifest/<requestKey>/results` (`409` while the run is
 still processing, `404` if the key is unknown, `413` if an unpaginated response
 exceeds the buffered REST limit; optional `offset` and `limit` query parameters

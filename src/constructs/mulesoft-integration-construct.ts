@@ -109,30 +109,6 @@ export class MuleSoftIntegrationConstruct extends Construct {
       visibilityTimeout: cdk.Duration.minutes(5),
     });
 
-    const queuePolicy = new iam.PolicyDocument({
-      statements: [
-        new iam.PolicyStatement({
-          actions: [
-            "sqs:ChangeMessageVisibility",
-            "sqs:DeleteMessage",
-            "sqs:GetQueueAttributes",
-            "sqs:GetQueueUrl",
-            "sqs:ReceiveMessage",
-          ],
-          effect: iam.Effect.ALLOW,
-          resources: [
-            this.notificationQueue.queueArn,
-            this.deadLetterQueue.queueArn,
-          ],
-        }),
-      ],
-    });
-    new iam.CfnUserPolicy(this, "MuleSoftQueuePolicy", {
-      policyDocument: queuePolicy,
-      policyName: `${prefix}-consume`,
-      userName,
-    });
-
     const accessKey = new iam.CfnAccessKey(this, "MuleSoftAccessKey", {
       userName,
     });

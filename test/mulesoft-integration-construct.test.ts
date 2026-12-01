@@ -53,30 +53,16 @@ describe("MuleSoftIntegrationConstruct", () => {
     });
   });
 
-  it("creates a MuleSoft access key in Secrets Manager and consumer policy", () => {
+  it("provisions MuleSoft credentials without attaching an inline IAM user policy", () => {
     const template = synthesize();
 
     template.hasResourceProperties("AWS::IAM::AccessKey", {
       UserName: "mule_aws_si_suite_iam_user",
     });
-    template.hasResourceProperties("AWS::IAM::UserPolicy", {
-      PolicyDocument: {
-        Statement: [
-          Match.objectLike({
-            Action: [
-              "sqs:ChangeMessageVisibility",
-              "sqs:DeleteMessage",
-              "sqs:GetQueueAttributes",
-              "sqs:GetQueueUrl",
-              "sqs:ReceiveMessage",
-            ],
-            Effect: "Allow",
-            Resource: Match.anyValue(),
-          }),
-        ],
-        Version: "2012-10-17",
-      },
-    });
+    template.resourceCountIs("AWS::IAM::UserPolicy", 0);
+    for (const policy of Object.values(template.findResources("AWS::IAM::Policy"))) {
+      expect(policy.Properties).not.toHaveProperty("Users");
+    }
     template.hasResourceProperties("AWS::SecretsManager::Secret", {
       Name: "/mulesoft/dev/sqs-iam-user-credentials",
       SecretString: Match.anyValue(),
