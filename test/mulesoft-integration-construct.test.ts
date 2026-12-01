@@ -16,7 +16,8 @@ function synthesize(
   new MuleSoftIntegrationConstruct(stack, "MuleSoftIntegration", {
     deploymentConfig: {
       ...deploymentConfig,
-      ...(endpoint ? { muleSoftAlertSubscriptionEndpoint: endpoint } : {}),
+      muleSoftAlertSubscriptionEndpoint: endpoint,
+      muleSoftUserName: "mule_aws_si_suite_iam_user",
     },
   });
   return Template.fromStack(stack);
