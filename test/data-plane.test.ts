@@ -32,6 +32,9 @@ const EXPECTED_OUTPUTS = [
   "ManifestNotificationQueueUrl",
   "ManifestNotificationQueueArn",
   "ManifestNotificationDeadLetterQueueUrl",
+  "ManifestNotificationDeadLetterQueueArn",
+  "MuleSoftAlertTopicArn",
+  "MuleSoftCredentialsSecretArn",
 ] as const;
 
 const DATA_RESOURCES = new Set([
@@ -123,9 +126,16 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
       const template = synthesize(environmentName);
 
       template.hasResourceProperties("AWS::RDS::DBInstance", {
+        EnableCloudwatchLogsExports: ["postgresql", "upgrade"],
         StorageEncrypted: true,
       });
-      template.resourceCountIs("AWS::SecretsManager::Secret", 2);
+      template.hasResourceProperties("AWS::Logs::LogGroup", {
+        LogGroupName: Match.stringLikeRegexp(
+          `/rds/aisuite-${environmentName}-.*\\/postgresql$`,
+        ),
+        RetentionInDays: 30,
+      });
+      template.resourceCountIs("AWS::SecretsManager::Secret", 3);
       template.hasResourceProperties("AWS::SecretsManager::Secret", {
         Name: Match.stringLikeRegexp("/rag-db-credentials$"),
         GenerateSecretString: {
@@ -226,7 +236,7 @@ describe("environment-specific data protection", () => {
           resource.UpdateReplacePolicy === "Retain"),
     );
 
-    expect(resources).toHaveLength(0);
+    expect(resources).toHaveLength(1);
   });
 
   it.each(PROTECTED_ENVIRONMENT_NAMES)(
@@ -254,7 +264,7 @@ describe("environment-specific data protection", () => {
           resource.UpdateReplacePolicy === "Retain",
       );
 
-      expect(resources).toHaveLength(7);
+      expect(resources).toHaveLength(8);
     },
   );
 });

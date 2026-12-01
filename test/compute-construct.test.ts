@@ -204,8 +204,6 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
 
     it("fronts the service with an internal ALB targeting the health endpoint", () => {
       const template = synthesize(environmentName);
-      const protectedEnvironment = environmentName !== "dev";
-
       template.hasResourceProperties(
         "AWS::ElasticLoadBalancingV2::LoadBalancer",
         {
@@ -215,7 +213,7 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
           LoadBalancerAttributes: Match.arrayWith([
             {
               Key: "deletion_protection.enabled",
-              Value: String(protectedEnvironment),
+              Value: "true",
             },
           ]),
         },

@@ -5,6 +5,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecs from "aws-cdk-lib/aws-ecs";
 import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as sqs from "aws-cdk-lib/aws-sqs";
 import { describe, expect, it, vi } from "vitest";
 
 import { REVIEW_CONTAINER_NAME } from "../src/constructs/compute-construct";
@@ -83,11 +84,20 @@ function synthesize(
       handler: "index.handler",
       runtime: lambda.Runtime.NODEJS_22_X,
     });
+  const notificationDeadLetterQueue = new sqs.Queue(stack, "NotificationDlq");
+  const notificationQueue = new sqs.Queue(stack, "NotificationQueue", {
+    deadLetterQueue: {
+      maxReceiveCount: 3,
+      queue: notificationDeadLetterQueue,
+    },
+  });
 
   new IngestWorkflowConstruct(stack, "IngestWorkflow", {
     cluster: new ecs.Cluster(stack, "Cluster", { vpc }),
     deploymentConfig,
     embeddingsFunction: inlineFunction("Embeddings"),
+    notificationDeadLetterQueue,
+    notificationQueue,
     preProcessingFunction: inlineFunction("PreProcessing"),
     reviewContainer,
     reviewSecurityGroup: new ec2.SecurityGroup(stack, "Sg", { vpc }),
@@ -222,47 +232,26 @@ describe("IngestWorkflowConstruct", () => {
     expect(states.ManifestRunFailed?.Type).toBe("Fail");
   });
 
-  it("imports the external MuleSoft notification queue and grants KMS access in dev", () => {
-    template.resourceCountIs("AWS::SQS::Queue", 0);
+  it("uses the injected MuleSoft notification queue", () => {
+    template.resourceCountIs("AWS::SQS::Queue", 2);
     template.hasResourceProperties("AWS::IAM::Policy", {
       PolicyDocument: {
         Statement: Match.arrayWith([
           Match.objectLike({
             Action: "sqs:SendMessage",
             Effect: "Allow",
-            Resource: {
-              "Fn::Join": [
-                "",
-                [
-                  "arn:",
-                  { Ref: "AWS::Partition" },
-                  ":sqs:us-east-1:205501819586:macsuite-aisuite-dev-mulesoft-sqs-queue",
-                ],
-              ],
-            },
-          }),
-          Match.objectLike({
-            Action: ["kms:Decrypt", "kms:GenerateDataKey*"],
-            Effect: "Allow",
-            Resource:
-              "arn:aws:kms:us-east-1:205501819586:key/626ce0e6-6103-4699-a587-534db33232e2",
+            Resource: Match.objectLike({
+              "Fn::GetAtt": [Match.stringLikeRegexp("NotificationQueue"), "Arn"],
+            }),
           }),
         ]),
       },
     });
   });
 
-  it("creates an encrypted notification queue with a dead-letter queue when no external queue is configured", () => {
+  it("uses the same queue wiring for every deployment stage", () => {
     const qaTemplate = synthesize("qa");
-    qaTemplate.hasResourceProperties("AWS::SQS::Queue", {
-      QueueName: "aisuite-qa-manifest-notifications",
-      RedrivePolicy: Match.objectLike({ maxReceiveCount: 5 }),
-      SqsManagedSseEnabled: true,
-    });
-    qaTemplate.hasResourceProperties("AWS::SQS::Queue", {
-      QueueName: "aisuite-qa-manifest-notifications-dlq",
-      SqsManagedSseEnabled: true,
-    });
+    qaTemplate.resourceCountIs("AWS::SQS::Queue", 2);
   });
 
   it("routes FAILED, TIMED_OUT, and ABORTED executions through an EventBridge terminal-status notifier", () => {

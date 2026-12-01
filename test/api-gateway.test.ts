@@ -49,6 +49,20 @@ describe("api gateway + waf", () => {
     ).toEqual(["AWS_IAM", "AWS_IAM"]);
   });
 
+  it("uses a client certificate for backend authentication", () => {
+    const certificates = template.findResources(
+      "AWS::ApiGateway::ClientCertificate",
+    );
+    const [certificateId] = Object.keys(certificates);
+    expect(certificateId).toBeDefined();
+
+    template.hasResourceProperties("AWS::ApiGateway::Stage", {
+      ClientCertificateId: {
+        "Fn::GetAtt": [certificateId, "ClientCertificateId"],
+      },
+    });
+  });
+
   it("creates a regional web ACL associated with the stage", () => {
     template.hasResourceProperties("AWS::WAFv2::WebACL", { Scope: "REGIONAL" });
     template.resourceCountIs("AWS::WAFv2::WebACLAssociation", 1);

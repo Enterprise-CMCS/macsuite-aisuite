@@ -351,7 +351,8 @@ The Step Functions execution, named after `requestKey`, then:
    (`MET`/`UNCLEAR`), `confidence` (`HIGH`/`MEDIUM`/`LOW`), `foundIn`,
    `citedText`, `rationale` and `reasoning`. Finished items are checkpointed,
    so a retried task resumes where it stopped.
-5. **Notifies** MuleSoft on the `aisuite-<env>-manifest-notifications` SQS
+5. **Notifies** MuleSoft on the
+   `macsuite-aisuite-<env>-mulesoft-sqs-queue` SQS
    queue:
 
    ```json

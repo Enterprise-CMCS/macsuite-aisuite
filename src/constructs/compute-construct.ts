@@ -353,7 +353,7 @@ export class ComputeConstruct extends Construct {
       securityGroup: loadBalancerSecurityGroup,
       vpc: props.vpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS },
-      deletionProtection: protectedEnvironment,
+      deletionProtection: true,
     });
 
     // Configure ALB access logging to the central access-logs bucket under
