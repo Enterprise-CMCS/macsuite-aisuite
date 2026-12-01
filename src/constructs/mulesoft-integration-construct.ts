@@ -163,6 +163,13 @@ export class MuleSoftIntegrationConstruct extends Construct {
       topicName: `${RESOURCE_PREFIX}-${name}-mulesoft-sqs-dlq-alerts`,
     });
     this.addAlertPublishPolicy(this.alertTopic);
+    this.snsKey.addToResourcePolicy(
+      new iam.PolicyStatement({
+        actions: ["kms:Decrypt", "kms:GenerateDataKey*"],
+        principals: [new iam.ServicePrincipal("cloudwatch.amazonaws.com")],
+        resources: ["*"],
+      }),
+    );
 
     if (muleSoftAlertSubscriptionEndpoint) {
       this.alertTopic.addSubscription(
