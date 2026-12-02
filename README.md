@@ -41,6 +41,29 @@ If Corepack is unavailable: `npx --yes pnpm@11.7.0 install`.
   Environments and `AISUITE_DEPLOY_ROLE_ARN`. Deploy also re-runs type-check
   and unit tests before assuming the OIDC role.
 
+## MuleSoft SQS credentials
+
+QA and UAT keep their existing `/mulesoft/<env>/sqs-iam-user-credentials`
+secret names. CloudFormation copies the current dev secret value into each at
+deployment; neither stack creates an IAM access key. Dev and prod are unchanged.
+The CloudFormation execution role needs `secretsmanager:GetSecretValue` on
+`/mulesoft/dev/sqs-iam-user-credentials` (and `kms:Decrypt` for a customer-managed key).
+
+**Required before deploying to existing QA and UAT stacks:** perform a separate
+retain-only update in each environment. Start from its currently deployed template,
+keep the existing MuleSoft `AWS::IAM::AccessKey` logical ID and properties, and set
+`DeletionPolicy: Retain` and `UpdateReplacePolicy: Retain` on that resource.
+Review the change set for no key replacement or removal, apply it, wait for
+`UPDATE_COMPLETE`, and verify both policies in the deployed template. **Do not
+skip this update:** removing the resource first can revoke the existing key.
+
+Then deploy the key-free template. Verify the change set removes the key with
+retention and updates the existing secret in place. Refresh MuleSoft's cached
+credentials and verify queue access. The old keys remain active but unmanaged.
+These secrets are copies, not aliases: after a dev credential rotation, refresh
+both copies before retiring the previous shared key; an unchanged stack deploy
+does not refresh the dynamic reference.
+
 ## CrowdStrike Falcon
 
 The RAG API task can run the Falcon container sensor. It is opt-in per GitHub
