@@ -149,11 +149,18 @@ describe("AISuite RAG API with CrowdStrike Falcon", () => {
           ],
           LinuxParameters: {
             Capabilities: { Add: ["SYS_PTRACE"] },
+            Tmpfs: [
+              {
+                ContainerPath: "/tmp/CrowdStrike-private",
+                Size: 64,
+                MountOptions: ["rw", "noexec", "nosuid"],
+              },
+            ],
           },
           MountPoints: [
             {
               ContainerPath: "/tmp/CrowdStrike",
-              ReadOnly: true,
+              ReadOnly: false,
               SourceVolume: "crowdstrike-falcon-volume",
             },
           ],
