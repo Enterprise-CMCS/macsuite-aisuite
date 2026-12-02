@@ -3,11 +3,12 @@ import { fileURLToPath } from "node:url";
 
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AisuiteInfrastructureStack } from "../src/aisuite-infrastructure-stack";
 import { STUB_VPC_CONTEXT_KEY } from "../src/constructs/networking-construct";
 import {
+  FALCON_ENABLED_ENV_KEY,
   type DeploymentEnvironmentName,
   getDeploymentConfig,
 } from "../src/deployment-config";
@@ -26,6 +27,7 @@ interface CloudFormationResource {
 interface TaskContainer {
   Environment?: Array<{ Name: string; Value: unknown }>;
   Image?: unknown;
+  Name?: string;
   ReadonlyRootFilesystem?: boolean;
   Secrets?: Array<{ Name: string; ValueFrom: unknown }>;
 }
@@ -108,6 +110,8 @@ describe("two-phase API activation", () => {
 });
 
 describe("immutable x86-64 task images", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("prevents ECR image tags from being overwritten", () => {
     const repositories = Object.values(
       synthesize("dev").findResources("AWS::ECR::Repository"),
@@ -149,21 +153,28 @@ describe("immutable x86-64 task images", () => {
     }
   });
 
-  it("uses the immutable API image-tag context across ECS task definitions", () => {
-    const template = synthesize("dev", {
-      [API_IMAGE_TAG_CONTEXT_KEY]: IMMUTABLE_IMAGE_TAG,
-    });
+  it.each(["false", "true"])(
+    "uses the immutable API image tag with Falcon enabled=%s",
+    (falconEnabled) => {
+      vi.stubEnv(FALCON_ENABLED_ENV_KEY, falconEnabled);
+      const template = synthesize("dev", {
+        [API_IMAGE_TAG_CONTEXT_KEY]: IMMUTABLE_IMAGE_TAG,
+      });
 
-    for (const family of [
-      "aisuite-dev-rag-api",
-      "aisuite-dev-requirement-review",
-      "aisuite-dev-rag-db-bootstrap",
-    ]) {
-      const [container] = containersOf(taskDefinitionByFamily(template, family));
-      expect(JSON.stringify(container?.Image)).toContain(IMMUTABLE_IMAGE_TAG);
-      expect(JSON.stringify(container?.Image)).not.toContain("latest");
-    }
-  });
+      for (const [family, name] of [
+        ["aisuite-dev-rag-api", "rag-api"],
+        ["aisuite-dev-requirement-review", "requirement-review"],
+        ["aisuite-dev-rag-db-bootstrap", "Container"],
+      ] as const) {
+        const container = containersOf(
+          taskDefinitionByFamily(template, family),
+        ).find((candidate) => candidate.Name === name);
+        expect(container).toBeDefined();
+        expect(JSON.stringify(container?.Image)).toContain(IMMUTABLE_IMAGE_TAG);
+        expect(JSON.stringify(container?.Image)).not.toContain("latest");
+      }
+    },
+  );
 });
 
 describe("environment-appropriate ECR removal", () => {
