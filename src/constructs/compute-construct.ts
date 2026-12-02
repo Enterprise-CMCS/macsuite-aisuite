@@ -182,7 +182,7 @@ export class ComputeConstruct extends Construct {
     let falconContainerOptions:
       | Pick<
           ecs.ContainerDefinitionOptions,
-          "entryPoint" | "linuxParameters" | "secrets"
+          "entryPoint" | "linuxParameters" | "secrets" | "command"
         >
       | undefined;
 
@@ -245,6 +245,10 @@ export class ComputeConstruct extends Construct {
       falconContainerOptions = {
         entryPoint: [...FALCON_LOADER, "-c", falconBootstrap, "--"],
         linuxParameters: falconLinuxParameters,
+        command: [
+          "uvicorn", "search.routes.endpoint:app",
+          "--host", "0.0.0.0", "--port", String(API_CONTAINER_PORT),
+        ],
         secrets: {
           FALCON_CID: ecs.Secret.fromSecretsManager(falconSecret, "cid"),
           FALCON_PROVISIONING_TOKEN: ecs.Secret.fromSecretsManager(

@@ -129,6 +129,10 @@ describe("AISuite RAG API with CrowdStrike Falcon", () => {
           User: "0:0",
         }),
         Match.objectLike({
+          Command: [
+            "uvicorn", "search.routes.endpoint:app",
+            "--host", "0.0.0.0", "--port", String(API_CONTAINER_PORT),
+          ],
           DependsOn: [
             {
               Condition: "SUCCESS",

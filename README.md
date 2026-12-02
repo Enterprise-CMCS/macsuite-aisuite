@@ -55,7 +55,11 @@ Environment via variables:
 Before enabling, each account needs a `crowdstrike/falcon` secret with `cid`
 and `provisioningToken` keys, and the private subnets must reach the image
 registry. If the secret uses a customer-managed KMS key, grant the API
-execution role `kms:Decrypt`.
+execution role `kms:Decrypt`. The private subnets must also reach the Falcon
+cloud endpoints for your tenant. After activation in dev, verify the init
+container exits `0`, the API target is healthy, and the task appears in Falcon
+with the `rag-api-dev` tag. The flag does not instrument the review or database
+bootstrap tasks.
 
 ## CDK bootstrap
 
