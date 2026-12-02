@@ -229,6 +229,18 @@ export class ComputeConstruct extends Construct {
         "FalconLinuxParameters",
       );
       falconLinuxParameters.addCapabilities(ecs.Capability.SYS_PTRACE);
+
+      // Add temporary filesystem
+      falconLinuxParameters.addTmpfs({
+        containerPath: "/tmp/CrowdStrike-private",
+        size: 64,
+        mountOptions: [
+          ecs.TmpfsMountOption.RW,
+          ecs.TmpfsMountOption.NOEXEC,
+          ecs.TmpfsMountOption.NOSUID,
+        ],
+      });
+
       const falconSecret = secretsmanager.Secret.fromSecretNameV2(
         this,
         "FalconSecret",
@@ -275,7 +287,7 @@ export class ComputeConstruct extends Construct {
     if (falconInit) {
       this.apiContainer.addMountPoints({
         containerPath: FALCON_MOUNT_PATH,
-        readOnly: true,
+        readOnly: false,
         sourceVolume: FALCON_VOLUME_NAME,
       });
       this.apiContainer.addContainerDependencies({
