@@ -40,7 +40,6 @@ class EmbeddingProcessor:
         for i in range(0, len(data), batch_size):
             batch = data[i:i + batch_size]
             batch_num = i // batch_size + 1
-            print(f"\nProcessing batch {batch_num}: {len(batch)} items")
 
             filtered_batch = [item for item in batch if _non_empty_text(item)]
             skipped = len(batch) - len(filtered_batch)
@@ -56,7 +55,6 @@ class EmbeddingProcessor:
                 continue
 
             texts = [_non_empty_text(item) for item in filtered_batch]
-            print(f"Generating embeddings for {len(filtered_batch)} items...")
             try:
                 embeddings = await self.embedding_client.batch_get_embeddings(
                     texts,

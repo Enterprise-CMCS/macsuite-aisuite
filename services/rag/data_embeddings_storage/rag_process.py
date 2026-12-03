@@ -1,6 +1,7 @@
 import asyncio
 from dataclasses import dataclass
 import json
+import time
 
 from common.utils.aws_files_access import object_keys
 from common.utils.contract_config import validate_embeddings_table_name
@@ -13,7 +14,7 @@ from data_embeddings_storage.database.data_processing_embeddings import Embeddin
 from data_embeddings_storage.database.embeddings_schema import qualified_embeddings_table
 from data_embeddings_storage.database.table_setup import create_embedding_table
 
-EMBED_BATCH_SIZE = 30
+EMBED_BATCH_SIZE = 96
 SOURCE_METADATA_KEY = "rag_output_key"
 
 
@@ -165,10 +166,26 @@ async def _embed(event):
         raise ValueError(f"'{key}' is not a {RAG_OUTPUT_PREFIX} JSON object.")
 
     source = _load_rag_documents(key)
-    status = await _replace_source_embeddings(source, table_name, key)
-    if status.get("stale"):
-        raise RuntimeError(f"Source {key} changed while embedding into {table_name}; retry required.")
-    return {"key": key, "tableName": table_name, "embedded": status["postgres_processed"]}
+    chunk_count = len(source.documents)
+    log.info(f"Starting embeddings for {key} into {table_name}: {chunk_count} chunk(s)")
+    started = time.perf_counter()
+    try:
+        status = await _replace_source_embeddings(source, table_name, key)
+        if status.get("stale"):
+            raise RuntimeError(f"Source {key} changed while embedding into {table_name}; retry required.")
+    except Exception as exc:
+        # Embedding stops at the first failed chunk, so the failed count is in the error itself.
+        log.error(
+            f"Embeddings failed for {key} into {table_name}: {chunk_count} chunk(s), "
+            f"inserted=0, {time.perf_counter() - started:.1f}s: {exc}"
+        )
+        raise
+    inserted = status["postgres_processed"]
+    log.info(
+        f"Finished embeddings for {key} into {table_name}: {chunk_count} chunk(s), "
+        f"inserted={inserted}, failed={chunk_count - inserted}, {time.perf_counter() - started:.1f}s"
+    )
+    return {"key": key, "tableName": table_name, "embedded": inserted}
 
 
 ACTIONS = {"create_table": _create_table, "embed": _embed}
