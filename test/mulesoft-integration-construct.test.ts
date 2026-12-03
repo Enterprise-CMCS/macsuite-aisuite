@@ -3,12 +3,13 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { describe, expect, it } from "vitest";
 
 import { MuleSoftIntegrationConstruct } from "../src/constructs/mulesoft-integration-construct";
-import { getDeploymentConfig } from "../src/deployment-config";
+import { getDeploymentConfig, type DeploymentEnvironmentName } from "../src/deployment-config";
 
 function synthesize(
   endpoint?: string,
+  environment: DeploymentEnvironmentName = "dev",
 ): Template {
-  const deploymentConfig = getDeploymentConfig("dev");
+  const deploymentConfig = getDeploymentConfig(environment);
   const app = new cdk.App();
   const stack = new cdk.Stack(app, "MuleSoftIntegrationTestStack", {
     env: deploymentConfig.awsEnvironment,
@@ -53,8 +54,8 @@ describe("MuleSoftIntegrationConstruct", () => {
     });
   });
 
-  it("provisions MuleSoft credentials without attaching an inline IAM user policy", () => {
-    const template = synthesize();
+  it.each(["dev", "prod"] as const)("provisions %s credentials without attaching an inline IAM user policy", (environment) => {
+    const template = synthesize(undefined, environment);
 
     template.hasResourceProperties("AWS::IAM::AccessKey", {
       UserName: "mule_aws_si_suite_iam_user",
@@ -64,8 +65,21 @@ describe("MuleSoftIntegrationConstruct", () => {
       expect(policy.Properties).not.toHaveProperty("Users");
     }
     template.hasResourceProperties("AWS::SecretsManager::Secret", {
-      Name: "/mulesoft/dev/sqs-iam-user-credentials",
+      Name: `/mulesoft/${environment}/sqs-iam-user-credentials`,
       SecretString: Match.anyValue(),
+    });
+  });
+
+  it.each(["qa", "uat"] as const)("copies the dev credentials into the %s secret without creating a key", (environment) => {
+    const template = synthesize(undefined, environment);
+
+    template.resourceCountIs("AWS::IAM::AccessKey", 0);
+    template.hasResource("AWS::SecretsManager::Secret", {
+      DeletionPolicy: "Retain",
+      Properties: {
+        Name: `/mulesoft/${environment}/sqs-iam-user-credentials`,
+        SecretString: "{{resolve:secretsmanager:/mulesoft/dev/sqs-iam-user-credentials:SecretString}}",
+      },
     });
   });
 

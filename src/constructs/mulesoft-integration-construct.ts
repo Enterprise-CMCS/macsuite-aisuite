@@ -109,19 +109,28 @@ export class MuleSoftIntegrationConstruct extends Construct {
       visibilityTimeout: cdk.Duration.minutes(5),
     });
 
-    const accessKey = new iam.CfnAccessKey(this, "MuleSoftAccessKey", {
-      userName,
-    });
+    let secretString: string;
+    if (name === "qa" || name === "uat") {
+      secretString = new cdk.CfnDynamicReference(
+        cdk.CfnDynamicReferenceService.SECRETS_MANAGER,
+        "/mulesoft/dev/sqs-iam-user-credentials:SecretString",
+      ).toString();
+    } else {
+      const accessKey = new iam.CfnAccessKey(this, "MuleSoftAccessKey", {
+        userName,
+      });
+      secretString = cdk.Stack.of(this).toJsonString({
+        AccessKeyId: accessKey.ref,
+        SecretAccessKey: accessKey.attrSecretAccessKey,
+      });
+    }
     const credentialsSecret = new secretsmanager.CfnSecret(
       this,
       "MuleSoftCredentialsSecret",
       {
         description: "MuleSoft SQS IAM access credentials.",
         name: `/mulesoft/${name}/sqs-iam-user-credentials`,
-        secretString: cdk.Stack.of(this).toJsonString({
-          AccessKeyId: accessKey.ref,
-          SecretAccessKey: accessKey.attrSecretAccessKey,
-        }),
+        secretString,
       },
     );
     credentialsSecret.applyRemovalPolicy(retentionPolicy);
