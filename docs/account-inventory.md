@@ -14,7 +14,37 @@ global records) are not covered. Enable the desired recording types in
 `us-east-1`. Config discovery can lag live changes. An inactive
 recorder or a failed page fails collection without publishing a partial report.
 
-## Deploy and collect
+## Deploy and collect using GitHub Actions
+
+1. Make sure the [inventory workflow](../.github/workflows/inventory.yml) is on
+   the default branch. Configure `AISUITE_DEPLOY_ROLE_ARN` in each target
+   [GitHub Environment](../.github/oidc/README.md). Bootstrap CDK in `us-east-1`
+   and enable the AWS Config recorder there. The workflow role needs CDK deploy
+   access and, for collection, `cloudformation:DescribeStacks` on the inventory
+   stack and `lambda:InvokeFunction` on its collector. No static keys are needed.
+2. Open **Actions > AISuite Account Inventory > Run workflow**. Select `main`,
+   environment **dev** (shared dev/QA/UAT account) or **prod**, and operation
+   **deploy**. Run it and wait for success, approving the environment if required.
+   This deploys or updates only the inventory stack; it does not collect data.
+3. Run the same workflow again with the same environment and operation
+   **collect**. It finds the deployed Lambda by stack output, invokes it, and
+   waits for completion. Open the run **Summary** for the resource count and
+   S3 report location. Repeat **collect** whenever you want a fresh report;
+   no redeployment is needed. If the function fails, inspect its CloudWatch logs.
+4. For the optional dashboard, complete the [QuickSight setup](#add-the-quicksight-dashboard),
+   set `INVENTORY_QUICKSIGHT_PRINCIPAL_ARN` in that GitHub Environment, and run
+   **deploy** again. Keep the variable set: removing it on a later deployment
+   removes the dashboard resources from the stack.
+
+Alternatively, dispatch from the repository with GitHub CLI (wait for the first
+run to succeed before issuing the second):
+
+```sh
+gh workflow run inventory.yml --ref main -f environment=dev -f operation=deploy
+gh workflow run inventory.yml --ref main -f environment=dev -f operation=collect
+```
+
+## Deploy and collect locally
 
 Use the target account's credentials, with CDK bootstrapped in `us-east-1`.
 First deploy the storage, catalog, Athena workgroup and collector. For example:

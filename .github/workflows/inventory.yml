@@ -1,0 +1,89 @@
+name: AISuite Account Inventory
+run-name: Inventory ${{ inputs.operation }} (${{ inputs.environment }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target account (dev is shared non-prod)
+        type: choice
+        required: true
+        options: [dev, prod]
+      operation:
+        description: Collect a fresh report or deploy the inventory stack
+        type: choice
+        required: true
+        options: [collect, deploy]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: aisuite-inventory-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      STACK_NAME: aisuite-account-inventory
+    steps:
+      - uses: actions/checkout@v6
+        if: inputs.operation == 'deploy'
+
+      - uses: pnpm/action-setup@v4
+        if: inputs.operation == 'deploy'
+        with:
+          version: 11.7.0
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        if: inputs.operation == 'deploy'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install dependencies
+        if: inputs.operation == 'deploy'
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AISUITE_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          role-session-name: inventory-${{ github.run_id }}
+
+      - name: Deploy inventory
+        if: inputs.operation == 'deploy'
+        env:
+          VIEWER_ARN: ${{ vars.INVENTORY_QUICKSIGHT_PRINCIPAL_ARN }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -n "$VIEWER_ARN" ]]; then
+            args+=(-c inventoryDashboard=true --parameters "QuickSightPrincipalArn=$VIEWER_ARN")
+          fi
+          pnpm exec cdk deploy "$STACK_NAME" --app "pnpm exec tsx bin/inventory.ts" \
+            --require-approval never "${args[@]}"
+
+      - name: Collect inventory
+        if: inputs.operation == 'collect'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          outputs=$(aws cloudformation describe-stacks --stack-name "$STACK_NAME" \
+            --query 'Stacks[0].Outputs' --output json)
+          collector=$(jq -er '.[] | select(.OutputKey=="CollectorName") | .OutputValue' <<<"$outputs")
+          location=$(jq -er '.[] | select(.OutputKey=="InventoryLocation") | .OutputValue' <<<"$outputs")
+
+          metadata=$(aws lambda invoke --function-name "$collector" --invocation-type RequestResponse \
+            --cli-read-timeout 910 --output json inventory-result.json)
+          if ! jq -e '.StatusCode == 200 and .FunctionError == null' <<<"$metadata" >/dev/null; then
+            echo "::error::Inventory collection failed; check the collector's CloudWatch logs."
+            exit 1
+          fi
+          count=$(jq -er '.resources | numbers | select(. >= 0)' inventory-result.json)
+          printf 'Collected %s resources in us-east-1. Report: `%s`\n' "$count" "$location" >> "$GITHUB_STEP_SUMMARY"
