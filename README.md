@@ -32,6 +32,9 @@ If Corepack is unavailable: `npx --yes pnpm@11.7.0 install`.
 
 ## CI and deploy
 
+For on-demand, account-wide AWS resource reports, see the
+[inventory deployment and collection instructions](docs/account-inventory.md).
+
 - **Unit tests** (`.github/workflows/unit-tests.yml`): Vitest on pull requests
   and pushes to `main`.
 - **CI** (`.github/workflows/ci.yml`): type-check and CDK synth for all
