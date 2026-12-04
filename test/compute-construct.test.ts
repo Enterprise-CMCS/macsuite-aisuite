@@ -74,8 +74,15 @@ function apiContainerEnvironment(
   );
 }
 
-describe("AISuite RAG API with CrowdStrike Falcon", () => {
-  it("injects the Falcon sensor without exposing credentials", () => {
+describe("AISuite tasks with CrowdStrike Falcon", () => {
+  it.each([
+    { workload: "rag-api", cpu: "512", memory: "1024", command: [
+      "uvicorn", "search.routes.endpoint:app", "--host", "0.0.0.0", "--port", String(API_CONTAINER_PORT),
+    ] },
+    { workload: REVIEW_CONTAINER_NAME, cpu: "1024", memory: "2048", command: [
+      "python", "-m", "search.manifest_review",
+    ] },
+  ])("injects the Falcon sensor into $workload without changing its command", ({ workload, cpu, memory, command }) => {
     const app = new cdk.App({ context: { [STUB_VPC_CONTEXT_KEY]: true } });
     const deploymentConfig = getDeploymentConfig("dev");
     deploymentConfig.falcon = {
@@ -101,9 +108,9 @@ describe("AISuite RAG API with CrowdStrike Falcon", () => {
     ];
 
     template.hasResourceProperties("AWS::ECS::TaskDefinition", {
-      Family: "aisuite-dev-rag-api",
-      Cpu: "512",
-      Memory: "1024",
+      Family: `aisuite-dev-${workload}`,
+      Cpu: cpu,
+      Memory: memory,
       Volumes: [{ Name: "crowdstrike-falcon-volume" }],
       ContainerDefinitions: Match.arrayWith([
         Match.objectLike({
@@ -129,10 +136,7 @@ describe("AISuite RAG API with CrowdStrike Falcon", () => {
           User: "0:0",
         }),
         Match.objectLike({
-          Command: [
-            "uvicorn", "search.routes.endpoint:app",
-            "--host", "0.0.0.0", "--port", String(API_CONTAINER_PORT),
-          ],
+          Command: command,
           DependsOn: [
             {
               Condition: "SUCCESS",
@@ -143,7 +147,7 @@ describe("AISuite RAG API with CrowdStrike Falcon", () => {
             ...falconLoader,
             "-c",
             Match.stringLikeRegexp(
-              `--tags=rag-api,dev,rag-api-dev .*exec ${falconLoader.join(" ")} /tmp/CrowdStrike/rootfs/entrypoint-ecs.sh "\\$@"$`,
+              `--tags=${workload},dev,${workload}-dev .*exec ${falconLoader.join(" ")} /tmp/CrowdStrike/rootfs/entrypoint-ecs.sh "\\$@"$`,
             ),
             "--",
           ],
@@ -164,7 +168,7 @@ describe("AISuite RAG API with CrowdStrike Falcon", () => {
               SourceVolume: "crowdstrike-falcon-volume",
             },
           ],
-          Name: "rag-api",
+          Name: workload,
           Secrets: Match.arrayWith([
             Match.objectLike({ Name: "FALCON_CID" }),
             Match.objectLike({ Name: "FALCON_PROVISIONING_TOKEN" }),
@@ -322,9 +326,12 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
       template.hasResourceProperties("AWS::ECS::TaskDefinition", {
         Family: family,
         RequiresCompatibilities: ["FARGATE"],
+        Volumes: Match.absent(),
         ContainerDefinitions: [
           Match.objectLike({
             Command: ["python", "-m", "search.manifest_review"],
+            EntryPoint: Match.absent(),
+            LinuxParameters: Match.absent(),
             Name: REVIEW_CONTAINER_NAME,
           }),
         ],

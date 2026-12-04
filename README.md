@@ -66,8 +66,10 @@ does not refresh the dynamic reference.
 
 ## CrowdStrike Falcon
 
-The RAG API task can run the Falcon container sensor. It is opt-in per GitHub
-Environment via variables:
+The opt-in Falcon template instruments the RAG API and requirement-review
+tasks, not the database bootstrap task. **Keep `AISUITE_FALCON_ENABLED` unset
+or `false` for Fargate deployments:** Fargate does not support the required
+`linuxParameters.tmpfs`. Use `true` only for local synthesis and template tests.
 
 - `AISUITE_FALCON_ENABLED=true` — injects the sensor (raises dev/qa API tasks
   to 512 CPU / 1024 MiB).
@@ -79,10 +81,8 @@ Before enabling, each account needs a `crowdstrike/falcon` secret with `cid`
 and `provisioningToken` keys, and the private subnets must reach the image
 registry. If the secret uses a customer-managed KMS key, grant the API
 execution role `kms:Decrypt`. The private subnets must also reach the Falcon
-cloud endpoints for your tenant. After activation in dev, verify the init
-container exits `0`, the API target is healthy, and the task appears in Falcon
-with the `rag-api-dev` tag. The flag does not instrument the review or database
-bootstrap tasks.
+cloud endpoints for your tenant. The synthesized workload tags distinguish
+`rag-api-<env>` from `requirement-review-<env>`.
 
 ## CDK bootstrap
 
