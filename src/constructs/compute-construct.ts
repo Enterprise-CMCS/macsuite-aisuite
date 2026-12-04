@@ -178,26 +178,24 @@ export class ComputeConstruct extends Construct {
       PIPELINE_TEMP_BUCKET: props.pipelineTempBucket.bucketName,
     };
 
-    let falconInit: ecs.ContainerDefinition | undefined;
-    let falconContainerOptions:
-      | Pick<
-          ecs.ContainerDefinitionOptions,
-          "entryPoint" | "linuxParameters" | "secrets" | "command"
-        >
-      | undefined;
+    const addWorkloadContainer = (
+      task: ecs.FargateTaskDefinition,
+      id: string,
+      options: ecs.ContainerDefinitionOptions & { containerName: string },
+    ): ecs.ContainerDefinition => {
+      if (!falconConfig) return task.addContainer(id, options);
 
-    if (falconConfig) {
-      taskDefinition.addVolume({ name: FALCON_VOLUME_NAME });
+      task.addVolume({ name: FALCON_VOLUME_NAME });
 
       const registryCredentials = falconConfig.registryCredentialsSecretName
         ? secretsmanager.Secret.fromSecretNameV2(
-            this,
+            task,
             "FalconRegistryCredentials",
             falconConfig.registryCredentialsSecretName,
           )
         : undefined;
 
-      falconInit = taskDefinition.addContainer(
+      const falconInit = task.addContainer(
         "crowdstrike-falcon-init-container",
         {
           image: ecs.ContainerImage.fromRegistry(
@@ -225,12 +223,12 @@ export class ComputeConstruct extends Construct {
       });
 
       const falconLinuxParameters = new ecs.LinuxParameters(
-        this,
+        task,
         "FalconLinuxParameters",
       );
       falconLinuxParameters.addCapabilities(ecs.Capability.SYS_PTRACE);
 
-      // Add temporary filesystem
+      // Fargate rejects tmpfs; this opt-in configuration is for template validation only.
       falconLinuxParameters.addTmpfs({
         containerPath: "/tmp/CrowdStrike-private",
         size: 64,
@@ -242,7 +240,7 @@ export class ComputeConstruct extends Construct {
       });
 
       const falconSecret = secretsmanager.Secret.fromSecretNameV2(
-        this,
+        task,
         "FalconSecret",
         falconConfig.secretName,
       );
@@ -250,17 +248,14 @@ export class ComputeConstruct extends Construct {
       // Secrets arrive as env vars at runtime, so FALCONCTL_OPTS is assembled in
       // the container rather than written into the CloudFormation template.
       const falconBootstrap = [
-        `export FALCONCTL_OPTS="--provisioning-token=\${FALCON_PROVISIONING_TOKEN} --tags=rag-api,${name},rag-api-${name} --cid=\${FALCON_CID}"`,
+        `export FALCONCTL_OPTS="--provisioning-token=\${FALCON_PROVISIONING_TOKEN} --tags=${options.containerName},${name},${options.containerName}-${name} --cid=\${FALCON_CID}"`,
         `exec ${FALCON_LOADER.join(" ")} ${FALCON_ROOTFS}/entrypoint-ecs.sh "$@"`,
       ].join("; ");
 
-      falconContainerOptions = {
+      const container = task.addContainer(id, {
+        ...options,
         entryPoint: [...FALCON_LOADER, "-c", falconBootstrap, "--"],
         linuxParameters: falconLinuxParameters,
-        command: [
-          "uvicorn", "search.routes.endpoint:app",
-          "--host", "0.0.0.0", "--port", String(API_CONTAINER_PORT),
-        ],
         secrets: {
           FALCON_CID: ecs.Secret.fromSecretsManager(falconSecret, "cid"),
           FALCON_PROVISIONING_TOKEN: ecs.Secret.fromSecretsManager(
@@ -268,10 +263,24 @@ export class ComputeConstruct extends Construct {
             "provisioningToken",
           ),
         },
-      };
-    }
+      });
+      container.addMountPoints({
+        containerPath: FALCON_MOUNT_PATH,
+        readOnly: false,
+        sourceVolume: FALCON_VOLUME_NAME,
+      });
+      container.addContainerDependencies({
+        container: falconInit,
+        condition: ecs.ContainerDependencyCondition.SUCCESS,
+      });
+      return container;
+    };
 
-    this.apiContainer = taskDefinition.addContainer("Container", {
+    this.apiContainer = addWorkloadContainer(taskDefinition, "Container", {
+      command: falconConfig ? [
+        "uvicorn", "search.routes.endpoint:app",
+        "--host", "0.0.0.0", "--port", String(API_CONTAINER_PORT),
+      ] : undefined,
       containerName: "rag-api",
       environment: {
         ...sharedEnvironment,
@@ -281,20 +290,7 @@ export class ComputeConstruct extends Construct {
       image,
       logging: ecs.LogDrivers.awsLogs({ logGroup, streamPrefix: "rag-api" }),
       readonlyRootFilesystem: true,
-      ...falconContainerOptions,
     });
-
-    if (falconInit) {
-      this.apiContainer.addMountPoints({
-        containerPath: FALCON_MOUNT_PATH,
-        readOnly: false,
-        sourceVolume: FALCON_VOLUME_NAME,
-      });
-      this.apiContainer.addContainerDependencies({
-        container: falconInit,
-        condition: ecs.ContainerDependencyCondition.SUCCESS,
-      });
-    }
 
     this.apiContainer.addPortMappings({
       containerPort: API_CONTAINER_PORT,
@@ -313,7 +309,8 @@ export class ComputeConstruct extends Construct {
         taskRole: props.taskRole,
       },
     );
-    this.reviewContainer = this.reviewTaskDefinition.addContainer(
+    this.reviewContainer = addWorkloadContainer(
+      this.reviewTaskDefinition,
       "ReviewContainer",
       {
         command: ["python", "-m", "search.manifest_review"],

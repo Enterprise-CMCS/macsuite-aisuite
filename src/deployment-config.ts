@@ -147,7 +147,7 @@ export interface DeploymentConfig {
   /** Name of the central S3 bucket that receives server access logs (managed externally). */
   accessLogsBucketName: string;
   /**
-   * CrowdStrike Falcon sensor config for the RAG API task. Present only when
+   * CrowdStrike Falcon sensor config for the RAG API and review tasks. Present only when
    * `AISUITE_FALCON_ENABLED=true`.
    */
   falcon?: FalconConfig;
