@@ -18,7 +18,7 @@ REQUEST_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,80}$"
 
 MAX_TABLE_NAME_LEN = 41
 
-MAX_DOCUMENTS = 500
+MAX_DOCUMENTS = Helper.get_int_property("manifest_max_documents")
 
 Recommendation = Literal["MET", "UNCLEAR"]
 Confidence = Literal["HIGH", "MEDIUM", "LOW"]

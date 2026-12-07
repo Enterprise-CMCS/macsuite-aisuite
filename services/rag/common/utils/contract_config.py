@@ -1,4 +1,4 @@
-"""Per-contract aws.properties.ini resolution without AWS/logging deps."""
+"""Per-environment properties.<env>.ini and per-contract resolution without AWS/logging deps."""
 
 import configparser
 import os
@@ -13,11 +13,28 @@ _EMBEDDINGS_TABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 # except while it is being ingested.
 COMMON_CONTRACT_SECTION = "contract:common_cms_regs"
 
-def resolve_config_path(config_file="aws.properties.ini", *, ai_prop_file=None, utils_dir=None):
+ENVIRONMENTS = ("dev", "qa", "uat", "prod")
+DEFAULT_ENVIRONMENT = "dev"
+
+
+def environment_config_file(app_env=None):
+    """properties.<env>.ini for APP_ENV (dev, qa, uat or prod); dev when APP_ENV is unset."""
+    if app_env is None:
+        app_env = os.getenv("APP_ENV")
+    env = (app_env or DEFAULT_ENVIRONMENT).strip().lower()
+    if env not in ENVIRONMENTS:
+        raise ValueError(f"APP_ENV must be one of {', '.join(ENVIRONMENTS)}, got '{app_env}'.")
+    return f"properties.{env}.ini"
+
+
+def resolve_config_path(config_file=None, *, ai_prop_file=None, utils_dir=None):
+    """AIPropFile wins, then an explicit config_file, then the file for APP_ENV."""
     if ai_prop_file is None:
         ai_prop_file = os.getenv("AIPropFile")
     if ai_prop_file:
         config_file = ai_prop_file.strip()
+    if not config_file:
+        config_file = environment_config_file()
     if os.path.isabs(config_file):
         return config_file
     base = utils_dir or os.path.dirname(os.path.abspath(__file__))

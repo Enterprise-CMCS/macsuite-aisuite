@@ -237,14 +237,19 @@ python -m search.routes.endpoint
   private cluster/subnets. Stack outputs include bootstrap cluster name, task
   definition ARN, security group, and subnet IDs (`RunTask` contract).
 - Bucket names and model IDs are injected via Lambda / ECS environment variables
-  (see below), which override matching keys in `aws.properties.ini`.
+  (see below), which override matching keys in `properties.<env>.ini`.
 
 ## Environment variables
 
-Path, model, and table defaults live in
-[`common/utils/aws.properties.ini`](common/utils/aws.properties.ini). Comments
-at the top of that file list env → property mappings. `Helper` applies env
-overrides first, then `[default]`.
+Path, model, table and tuning defaults live in one file per environment under
+`common/utils/`: [`properties.dev.ini`](common/utils/properties.dev.ini),
+[`properties.qa.ini`](common/utils/properties.qa.ini),
+[`properties.uat.ini`](common/utils/properties.uat.ini) and
+[`properties.prod.ini`](common/utils/properties.prod.ini). `APP_ENV` (`dev`, `qa`, `uat` or
+`prod`) picks the file; unset means `dev`. The files differ only in the environment's own bucket
+and secret names, and `tests/test_contract_config.py` checks they keep the same keys. The env →
+property mappings are `Helper.ENV_PROPERTY_OVERRIDES`. `Helper` applies env overrides first, then
+`[default]`.
 
 ### Cloud (injected by CDK)
 
@@ -279,7 +284,8 @@ database credentials always come from Secrets Manager.
 
 | Variable | Role |
 |----------|------|
-| `AIPropFile` | Path to an alternate properties INI (absolute or relative) |
+| `APP_ENV` | Environment whose `properties.<env>.ini` is loaded: `dev` (default), `qa`, `uat`, `prod` |
+| `AIPropFile` | Path to an alternate properties INI (absolute or relative); overrides `APP_ENV` |
 | `DB_SECRET_ARN` / `DB_SECRET_NAME` | Secrets Manager secret for app DB credentials (INI `vector-db-admin-secret` otherwise) |
 | `API_HOST`, `API_PORT`, `API_RELOAD` | API bind (defaults `0.0.0.0`, `8001`, `false`) |
 | Same bucket/model vars as cloud | Optional overrides over the shipped INI |
@@ -433,7 +439,7 @@ The bootstrap entrypoint is
 - creates the `vector` and `pg_trgm` extensions;
 - creates the dedicated `aisuite_schema` (not `public`) for application objects;
 - migrates any legacy `public.embeddings*` tables into `aisuite_schema`;
-- creates each contract’s embeddings table (from `aws.properties.ini`) and HNSW,
+- creates each contract’s embeddings table (from `properties.<env>.ini`) and HNSW,
   metadata GIN, trigram GIN, and full-text GIN indexes matching `table_setup.py`;
 - creates `aisuite_app` or safely updates its password from the app secret;
 - creates the shared `aisuite_app_owner` NOLOGIN group role, grants it to

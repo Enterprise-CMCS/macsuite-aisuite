@@ -4,6 +4,15 @@ from data_embeddings_storage.database.connection import get_connection, release_
 from search.database_searching.aws_embedding_client import BedrockEmbeddingClient
 from search.database_searching.reranker import CohereReranker
 from common.utils.helper import Helper
+
+# Search defaults (properties.<env>.ini).
+SEMANTIC_LIMIT = Helper.get_int_property("search_semantic_limit")
+HYBRID_LIMIT = Helper.get_int_property("search_hybrid_limit")
+DENSE_LIMIT = Helper.get_int_property("search_dense_limit")
+LEXICAL_LIMIT = Helper.get_int_property("search_lexical_limit")
+DENSE_WEIGHT = Helper.get_float_property("search_dense_weight")
+LEXICAL_WEIGHT = Helper.get_float_property("search_lexical_weight")
+RRF_K = Helper.get_int_property("search_rrf_k")
 from common.utils.logger import log
 
 
@@ -50,7 +59,7 @@ class SearchEngine:
         finally:
             await release_connection(connection)
 
-    async def semantic_search(self, query_text, limit=100):
+    async def semantic_search(self, query_text, limit=SEMANTIC_LIMIT):
         embedding_flattened = await self.embed_query(query_text)
 
         connection = await get_connection()
@@ -71,8 +80,8 @@ class SearchEngine:
         finally:
             await release_connection(connection)
 
-    async def hybrid_search(self, query_text, limit=20, dense_limit=60, lexical_limit=60,
-                             dense_weight=0.7, lexical_weight=0.3, rrf_k=60):
+    async def hybrid_search(self, query_text, limit=HYBRID_LIMIT, dense_limit=DENSE_LIMIT, lexical_limit=LEXICAL_LIMIT,
+                             dense_weight=DENSE_WEIGHT, lexical_weight=LEXICAL_WEIGHT, rrf_k=RRF_K):
         embedding_flattened = await self.embed_query(query_text)
 
         connection = await get_connection()

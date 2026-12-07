@@ -9,7 +9,6 @@ log.debug(f"***************** File *****************************{__file__}")
 
 MODEL_ID = None
 EMBEDDING_DIMENSION = None
-EMBEDDING_BATCH_SIZE = None
 
 
 def load_env():
@@ -21,7 +20,7 @@ def load_env():
 
     if AWS_REGION == "" or AWS_REGION is None:
         raise Exception(
-            "LoadENV() AWS region is not set. Set 'aws_region' in aws.properties.ini "
+            "LoadENV() AWS region is not set. Set 'aws_region' in properties.<env>.ini "
             "or a default region via 'aws configure'.")
     else:
         log.debug(f"AWS_REGION - {AWS_REGION}, is set properly.")
@@ -49,10 +48,6 @@ def init_env():
     global EMBEDDING_DIMENSION
     EMBEDDING_DIMENSION = int(Helper.get_property("embedding_dimension"))
     log.debug(f"init_env() EMBEDDING_DIMENSION={EMBEDDING_DIMENSION}")
-
-    global EMBEDDING_BATCH_SIZE
-    EMBEDDING_BATCH_SIZE = Helper.get_property("embedding_batch_size")
-    log.debug(f"init_env() EMBEDDING_BATCH_SIZE={EMBEDDING_BATCH_SIZE}")
 
 
 init_env()

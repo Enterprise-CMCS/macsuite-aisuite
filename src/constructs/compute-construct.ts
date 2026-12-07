@@ -170,6 +170,8 @@ export class ComputeConstruct extends Construct {
     const image = ecs.ContainerImage.fromEcrRepository(this.repository, imageTag);
     // Both containers read the database, Bedrock and the manifest run files in the temp bucket.
     const sharedEnvironment = {
+      // Picks services/rag/common/utils/properties.<APP_ENV>.ini.
+      APP_ENV: name,
       AWS_DEFAULT_REGION: region,
       AWS_REGION: region,
       BEDROCK_EMBED_MODEL_ID,
