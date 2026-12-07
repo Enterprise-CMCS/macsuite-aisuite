@@ -50,13 +50,28 @@ class TokenRateLimiter:
         self._sleep = sleep
         self._updated = clock()
 
-    async def acquire(self, tokens):
+    async def acquire(self, tokens, cancelled=None):
         now = self._clock()
         self._available = min(self.capacity, self._available + (now - self._updated) * self._rate)
         self._updated = now
         self._available -= tokens
-        if self._available < 0:
-            await self._sleep(-self._available / self._rate)
+        if self._available >= 0:
+            return True
+        delay = -self._available / self._rate
+        if cancelled is None:
+            await self._sleep(delay)
+            return True
+        sleeping = asyncio.ensure_future(self._sleep(delay))
+        stopping = asyncio.ensure_future(cancelled.wait())
+        try:
+            await asyncio.wait({sleeping, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            sleeping.cancel()
+            stopping.cancel()
+        if cancelled.is_set():
+            self._available += tokens  # never sent
+            return False
+        return True
 
 
 def parse_batch_embeddings(response_body, expected_count):
@@ -135,6 +150,8 @@ class BedrockEmbeddingClient:
         semaphore = asyncio.Semaphore(max_concurrent_requests)
         loop = asyncio.get_running_loop()
         first_failure = None
+        # Set on the first failure, to wake requests waiting in the rate limiter so they skip at once.
+        failed = asyncio.Event() if stop_on_failure else None
 
         def skip_if_failed(group):
             if first_failure is not None:
@@ -147,13 +164,14 @@ class BedrockEmbeddingClient:
             nonlocal first_failure
             async with semaphore:
                 skip_if_failed(group)
-                await self.rate_limiter.acquire(estimate_tokens(group))
+                await self.rate_limiter.acquire(estimate_tokens(group), cancelled=failed)
                 skip_if_failed(group)
                 try:
                     return await loop.run_in_executor(None, self.invoke_model_batch_sync, group)
                 except Exception as exc:
                     if stop_on_failure and first_failure is None:
                         first_failure = exc
+                        failed.set()
                     raise
 
         group_results = await asyncio.gather(*(bounded_request(group) for group in groups), return_exceptions=True)
