@@ -1,4 +1,3 @@
-import hashlib
 import re
 from collections import Counter
 from typing import List, Literal, Optional
@@ -46,19 +45,25 @@ def review_item_prefix(request_key: str) -> str:
 
 
 def manifest_embeddings_table_name(request_key: str, state: str) -> str:
-    """Build a Postgres-safe embeddings table name from requestKey and state."""
+    """<requestKey>_<state>: the request key in lower case with hyphens as underscores, then the state code.
+
+    Index names built from the table name must fit in Postgres's 63 characters, so a request key that is too
+    long is rejected. A name that starts with a digit (UUID keys) is fine: table names are quoted in SQL.
+    """
     if not isinstance(request_key, str) or not re.fullmatch(REQUEST_KEY_PATTERN, request_key):
         raise ValueError(f"Invalid requestKey '{request_key}'.")
     code = (state or "").strip().lower()
     if len(code) != 2 or not code.isalpha():
         raise ValueError(f"Invalid state '{state}': expected a two-letter code.")
 
-    slug = re.sub(r"[^a-z0-9]+", "_", request_key.lower()).strip("_") or "req"
-    digest = hashlib.sha256(f"{request_key}:{code}".encode("utf-8")).hexdigest()[:8]
-    suffix = f"_{digest}_{code}"
-    max_slug = MAX_TABLE_NAME_LEN - len("embeddings_") - len(suffix)
-    short_slug = slug[:max_slug].rstrip("_")
-    name = f"embeddings_{short_slug}{suffix}" if short_slug else f"embeddings_{digest}_{code}"
+    name = f"{request_key.lower().replace('-', '_')}_{code}"
+    if not name[0].isalnum():
+        raise ValueError(f"requestKey '{request_key}' must start with a letter or digit: it names the embeddings table.")
+    if len(name) > MAX_TABLE_NAME_LEN:
+        raise ValueError(
+            f"requestKey '{request_key}' is too long: embeddings table '{name}' would exceed "
+            f"{MAX_TABLE_NAME_LEN} characters."
+        )
     return validate_embeddings_table_name(name)
 
 
@@ -103,6 +108,11 @@ class Manifest(BaseModel):
             duplicates = sorted(value for value, count in Counter(ids).items() if count > 1)
             if duplicates:
                 raise ValueError(f"{label} must be unique; duplicated: {', '.join(duplicates)}")
+        return self
+
+    @model_validator(mode="after")
+    def _names_an_embeddings_table(self):
+        manifest_embeddings_table_name(self.requestKey, self.state)
         return self
 
 

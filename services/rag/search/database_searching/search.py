@@ -4,6 +4,7 @@ from data_embeddings_storage.database.connection import get_connection, release_
 from search.database_searching.aws_embedding_client import BedrockEmbeddingClient
 from search.database_searching.reranker import CohereReranker
 from common.utils.helper import Helper
+from data_embeddings_storage.database.embeddings_schema import quoted_table_name
 
 # Search defaults (properties.<env>.ini).
 SEMANTIC_LIMIT = Helper.get_int_property("search_semantic_limit")
@@ -31,6 +32,8 @@ class SearchEngine:
         self.bedrock_client = BedrockEmbeddingClient()
         self.reranker = CohereReranker()
         self.table_name = table_name or Helper.get_embeddings_table_name()
+        # Validated and quoted for SQL: a manifest table can start with a digit.
+        self._table_sql = quoted_table_name(self.table_name)
 
     async def embed_query(self, query_text):
         embedding = await self.bedrock_client.get_embedding(query_text, input_type="search_query")
@@ -48,7 +51,7 @@ class SearchEngine:
                     text,
                     metadata,
                     ts_rank_cd(search_tsv, query, 32) AS rank
-                FROM {self.table_name},
+                FROM {self._table_sql},
                      to_tsquery('english',NULLIF(replace(plainto_tsquery('english', $1)::text,' & ',' | '),'')) AS query
                 WHERE search_tsv @@ query
                 ORDER BY rank DESC
@@ -71,7 +74,7 @@ class SearchEngine:
                     metadata,
                     embedding <=> $1::vector AS distance,
                     1-(embedding <=> $1::vector) AS retrieval_confidence
-                FROM {self.table_name}
+                FROM {self._table_sql}
                 ORDER BY embedding <=> $1::vector
                 LIMIT $2
             """, embedding_flattened, limit)
@@ -96,7 +99,7 @@ class SearchEngine:
                             metadata,
                             embedding <=> $1::vector AS distance,
                             ROW_NUMBER() OVER (ORDER BY embedding <=> $1::vector) AS position
-                        FROM {self.table_name}
+                        FROM {self._table_sql}
                         ORDER BY embedding <=> $1::vector
                         LIMIT $3
                     ),
@@ -108,7 +111,7 @@ class SearchEngine:
                             embedding <=> $1::vector AS distance,
                             ts_rank_cd(search_tsv, query, 32) AS lexical_rank,
                             ROW_NUMBER() OVER (ORDER BY ts_rank_cd(search_tsv, query, 32) DESC) AS position
-                        FROM {self.table_name},
+                        FROM {self._table_sql},
                              to_tsquery('english',NULLIF(replace(plainto_tsquery('english', $2)::text,' & ',' | '),'')) AS query
                         WHERE search_tsv @@ query
                         ORDER BY lexical_rank DESC

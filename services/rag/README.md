@@ -43,7 +43,7 @@ flowchart LR
    Data Automation, parses the text/table/image outputs, splits text into
    chunks, and writes one combined JSON per file to `RAG_Output/` in the
    post-processing bucket. Embedding starts only after every document succeeds.
-3. **RAG process** creates a new `embeddings_<requestKey>_<hash>_<state>` table
+3. **RAG process** creates a new `<requestKey>_<state>` table
    for the run and embeds every `RAG_Output/` JSON into it.
 4. **Requirement review** (Fargate) reviews every `legalRequirements` item
    against that table and writes the results to S3.
@@ -322,7 +322,10 @@ manifest:
 
 `legalRequirements` can hold any number of items; they stay in S3 at
 `manifests/<requestKey>/manifest.json` in the temp bucket rather than in the
-workflow state. `requestKey` must match `^[A-Za-z0-9_-]{1,80}$`, `state` is a
+workflow state. `requestKey` must match `^[A-Za-z0-9_-]{1,80}$`, start with a
+letter or digit and be at most 38 characters, because it names the run's Postgres
+table and the table's index names must fit in 63 characters (a UUID fits; table
+names are quoted in SQL, so one starting with a digit is fine); `state` is a
 two-letter code, ids and paths must be unique, and a manifest holds at most 500
 documents.
 
@@ -340,9 +343,10 @@ The Step Functions execution, named after `requestKey`, then:
 1. **Pre-processes** every document with the pre-processing Lambda
    (`data_preprocessing.pre_processing.handler`), at most 5 at once.
 2. **Creates** this run's embeddings table
-   `embeddings_<requestKey>_<hash>_<state>` (sanitized to lowercase/underscores,
-   always including an 8-char SHA-256 hash of `requestKey:state` and truncated
-   to at most 41 chars to fit Postgres's 63-byte index-name limit).
+   `<requestKey>_<state>`: the request key in lower case with `-` turned into `_`,
+   then the state code, e.g. `test-123-sr` + `WA` → `test_123_sr_wa`, or
+   `3f6c1e2a-8b4d-4c1e-9a77-2d5b0f1c9e41` + `MD` → `3f6c1e2a_8b4d_4c1e_9a77_2d5b0f1c9e41_md`.
+   Quote the name when querying it by hand: `SELECT count(*) FROM aisuite_schema."3f6c…_md";`
 3. **Embeds** every `RAG_Output` JSON into that table with the embeddings Lambda
    (`data_embeddings_storage.rag_process.handler`) and fails the run if 0 chunks
    were produced across all documents.
@@ -402,7 +406,7 @@ failed calls twice.
 The agent accepts a natural-language `query` and an optional `contract` table
 name. When `contract` is omitted, the search API reads the table named by
 `EMBEDDINGS_TABLE_NAME` (default `embeddings`); passing a manifest run's
-`embeddings_<requestKey>_<state>` table name searches that run's embeddings.
+`<requestKey>_<state>` table name searches that run's embeddings.
 
 ## Shared buckets (dev)
 

@@ -5,7 +5,8 @@ import os
 import re
 
 _CONTRACT_SECTION_PREFIX = "contract:"
-_EMBEDDINGS_TABLE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+# A manifest table may start with a digit (UUID request keys), so table names are always quoted in SQL.
+_EMBEDDINGS_TABLE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_]*$")
 
 # Shared reference material (42 CFR Part 438, the CMS State Guide, ...) that
 # search should consult alongside whichever contract is active, not instead
@@ -94,7 +95,7 @@ def validate_embeddings_table_name(table_name):
     if not table_name or not _EMBEDDINGS_TABLE_NAME_RE.fullmatch(table_name):
         raise ValueError(
             f"Invalid embeddings_table_name '{table_name}': "
-            "must match ^[a-z][a-z0-9_]*$."
+            "must match ^[a-z0-9][a-z0-9_]*$."
         )
     return table_name
 

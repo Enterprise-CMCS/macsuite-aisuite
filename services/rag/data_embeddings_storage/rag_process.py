@@ -1,6 +1,7 @@
 import asyncio
 from dataclasses import dataclass
 import json
+import re
 import time
 
 from common.utils.aws_files_access import object_keys
@@ -122,7 +123,8 @@ async def _replace_source_embeddings(source, table_name, key):
 
 
 def _validate_manifest_table(table_name):
-    if not isinstance(table_name, str) or not table_name.startswith("embeddings_"):
+    # Manifest tables are <requestKey>_<state> (see manifest_embeddings_table_name).
+    if not isinstance(table_name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_]*_[a-z]{2}", table_name):
         raise ValueError(f"Invalid manifest embeddings table '{table_name}'.")
     if len(table_name) > MAX_TABLE_NAME_LEN:
         raise ValueError(f"Embeddings table '{table_name}' exceeds {MAX_TABLE_NAME_LEN} characters.")
