@@ -37,7 +37,7 @@ class BedrockEmbeddingClient:
                 "input_type": "search_document"
             }
         
-        for attempt in range(5 + 1):
+        for attempt in range(6):
             try:
                 response = self.client.invoke_model(
                     modelId=self.model_id,
