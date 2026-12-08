@@ -80,6 +80,29 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
       });
     });
 
+    it.each([
+      ["contract-rag", 730],
+      ["contract-rag-post-processing", 730],
+      ["llm-pipeline-code", 3650],
+      ["llm-pipeline-temp", 90],
+    ] as const)("applies enabled lifecycle rules to the %s bucket", (suffix, days) => {
+      synthesize(environmentName).hasResourceProperties("AWS::S3::Bucket", {
+        BucketName: `aisuite-${environmentName}-${suffix}`,
+        LifecycleConfiguration: {
+          Rules: [
+            {
+              Id: "retention",
+              Status: "Enabled",
+              ExpirationInDays: days,
+              NoncurrentVersionExpiration: { NoncurrentDays: 90 },
+              AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 },
+            },
+            { Id: "expired-delete-markers", Status: "Enabled", ExpiredObjectDeleteMarker: true },
+          ],
+        },
+      });
+    });
+
     it("limits database ingress to security-group sources", () => {
       const template = synthesize(environmentName);
       const dbSecurityGroups = template.findResources(
@@ -127,6 +150,7 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
 
       template.hasResourceProperties("AWS::RDS::DBInstance", {
         EnableCloudwatchLogsExports: ["postgresql", "upgrade"],
+        EnableIAMDatabaseAuthentication: true,
         StorageEncrypted: true,
       });
       template.hasResourceProperties("Custom::LogRetention", {
@@ -220,11 +244,12 @@ describe.each(DEPLOYMENT_ENVIRONMENT_NAMES)(
 );
 
 describe("environment-specific data protection", () => {
-  it("allows dev teardown", () => {
+  it("allows dev teardown of non-database data resources", () => {
     const template = synthesize("dev");
 
+    // RDS.8: the database keeps deletion protection even in dev.
     template.hasResourceProperties("AWS::RDS::DBInstance", {
-      DeletionProtection: false,
+      DeletionProtection: true,
     });
 
     const resources = Object.values(
