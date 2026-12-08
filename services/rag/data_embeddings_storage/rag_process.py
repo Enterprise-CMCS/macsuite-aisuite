@@ -63,10 +63,9 @@ def _current_source_version(bucket, key):
 
 async def _generate_embeddings(documents, table_name, key):
     processor = EmbeddingProcessor(table_name=table_name)
-    # The whole file in one call, so the client can send it in 96-text requests.
     records, status = await processor.generate_embeddings(
         documents,
-        batch_size=max(1, len(documents)),
+        batch_size=EMBED_BATCH_SIZE,
         fail_fast=True,
     )
     if status["failed"]:

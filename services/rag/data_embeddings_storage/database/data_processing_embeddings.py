@@ -63,7 +63,6 @@ class EmbeddingProcessor:
                 embeddings = await self.embedding_client.batch_get_embeddings(
                     texts,
                     max_concurrent_requests=self.max_concurrent_requests,
-                    stop_on_failure=fail_fast,
                 )
             except Exception as e:
                 error_msg = f"Batch {batch_num} failed with error: {e}"

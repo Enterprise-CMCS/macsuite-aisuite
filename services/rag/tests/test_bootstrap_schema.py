@@ -35,7 +35,7 @@ class BootstrapHelpersTests(unittest.IsolatedAsyncioTestCase):
     def test_qualified_table_and_search_path(self):
         self.assertEqual(
             qualified_embeddings_table("embeddings_tn_6756_tenncare"),
-            "aisuite_schema.embeddings_tn_6756_tenncare",
+            'aisuite_schema."embeddings_tn_6756_tenncare"',
         )
         self.assertEqual(SEARCH_PATH_SQL, "SET search_path TO aisuite_schema, public")
 

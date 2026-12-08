@@ -50,6 +50,7 @@ with patch.dict(sys.modules, _IMPORT_STUBS):
         manifest_embeddings_table_name,
     )
     from data_embeddings_storage import rag_process
+    from data_embeddings_storage.database.embeddings_schema import qualified_embeddings_table
     from search import manifest_review
     from search.database_searching.review_models import EvidenceRecord, RequirementReview, simplify_doc_id
     from search.routes import endpoint, manifest_api
@@ -115,34 +116,27 @@ class ManifestContractTests(unittest.TestCase):
 
 
 class ManifestTableNameTests(unittest.TestCase):
-    def test_short_request_key_includes_digest_and_disambiguates_case_and_separators(self):
-        self.assertEqual(
-            manifest_embeddings_table_name("REQ-123", "MD"),
-            "embeddings_req_123_5fde4fd5_md",
-        )
-        self.assertEqual(
-            manifest_embeddings_table_name("12345", "tn"),
-            "embeddings_12345_60a59929_tn",
-        )
-        distinct_keys = ("REQ-123", "req-123", "req_123", "REQ_123", "---", "___")
-        tables = [manifest_embeddings_table_name(key, "MD") for key in distinct_keys]
-        self.assertEqual(len(set(tables)), len(distinct_keys))
-        for table in tables:
-            self.assertLessEqual(len(table), MAX_TABLE_NAME_LEN)
+    def test_table_name_is_request_key_then_state(self):
+        self.assertEqual(manifest_embeddings_table_name("REQ-123", "MD"), "req_123_md")
+        self.assertEqual(manifest_embeddings_table_name("12345", "tn"), "12345_tn")
+        self.assertEqual(manifest_embeddings_table_name("req-123", "md"), "req_123_md")
 
-    def test_long_request_key_is_truncated_with_deterministic_hash(self):
-        table_uuid = manifest_embeddings_table_name(REQUEST_KEY, "MD")
-        self.assertTrue(table_uuid.startswith("embeddings_3f6c1e2a_8b4d_4c1e_"))
-        self.assertTrue(table_uuid.endswith("_md"))
-        self.assertLessEqual(len(table_uuid), MAX_TABLE_NAME_LEN)
-        self.assertEqual(table_uuid, manifest_embeddings_table_name(REQUEST_KEY, "md"))
+    def test_uuid_request_key_names_a_digit_leading_table_quoted_in_sql(self):
+        table = manifest_embeddings_table_name(REQUEST_KEY, "MD")
+        self.assertEqual(table, "3f6c1e2a_8b4d_4c1e_9a77_2d5b0f1c9e41_md")
+        self.assertEqual(table, manifest_embeddings_table_name(REQUEST_KEY, "md"))
+        self.assertEqual(qualified_embeddings_table(table), f'aisuite_schema."{table}"')
 
-        # Two long keys sharing a 79-char prefix still get distinct table names.
-        first = manifest_embeddings_table_name("a" * 79 + "1", "MD")
-        second = manifest_embeddings_table_name("a" * 79 + "2", "MD")
-        self.assertNotEqual(first, second)
-        self.assertLessEqual(len(first), MAX_TABLE_NAME_LEN)
-        self.assertLessEqual(len(second), MAX_TABLE_NAME_LEN)
+    def test_request_key_length_boundary(self):
+        longest = "a" * (MAX_TABLE_NAME_LEN - len("_md"))
+        self.assertEqual(len(manifest_embeddings_table_name(longest, "MD")), MAX_TABLE_NAME_LEN)
+        with self.assertRaisesRegex(ValueError, "too long"):
+            manifest_embeddings_table_name(longest + "a", "MD")
+
+    def test_rejects_request_key_not_starting_with_letter_or_digit(self):
+        for bad_key in ("-req", "_req"):
+            with self.subTest(bad_key=bad_key), self.assertRaises(ValueError):
+                manifest_embeddings_table_name(bad_key, "MD")
 
     def test_rejects_invalid_request_key_or_state(self):
         for bad_key in ("", "bad;drop", "a" * 81, None):
@@ -714,10 +708,11 @@ class ManifestApiTests(unittest.TestCase):
         self.sfn.start_execution.assert_called_once()
 
     def test_rejects_downstream_step_functions_map_result_exceeding_256kib_before_reserving_key(self):
-        long_request_key = "r" * 80
-        # 500 docs with 395-byte S3 keys fit in StartExecution input (< 256 KiB)
+        # The longest requestKey whose embeddings table name still fits MAX_TABLE_NAME_LEN.
+        long_request_key = "r" * (MAX_TABLE_NAME_LEN - len("_md"))
+        # 500 docs with 433-byte S3 keys fit in StartExecution input (< 256 KiB)
         # but exceed 262,144 bytes in the PreProcessDocuments and EmbedDocuments Map results.
-        prefix = "p" * (395 - len("/doc-000.pdf"))
+        prefix = "p" * (433 - len("/doc-000.pdf"))
         payload = manifest_payload(
             requestKey=long_request_key,
             documents=[
@@ -729,7 +724,7 @@ class ManifestApiTests(unittest.TestCase):
             ],
         )
         manifest_obj = Manifest.model_validate(payload)
-        self.assertEqual(len(manifest_obj.documents[0].s3.path.encode("utf-8")), 395)
+        self.assertEqual(len(manifest_obj.documents[0].s3.path.encode("utf-8")), 433)
         self.assertLess(
             len(manifest_api._serialized_workflow_input(manifest_obj).encode("utf-8")),
             manifest_api.MAX_WORKFLOW_INPUT_BYTES,
