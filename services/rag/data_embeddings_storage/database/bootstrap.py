@@ -281,6 +281,9 @@ async def bootstrap_database() -> None:
             )
             await connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
             await connection.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
+            preload = await connection.fetchval("SHOW shared_preload_libraries")
+            if "pg_cron" in preload:
+                await connection.execute("CREATE EXTENSION IF NOT EXISTS pg_cron")
 
             await ensure_app_role(connection, app_password)
             await ensure_app_owner_role(connection)
