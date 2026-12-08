@@ -15,7 +15,6 @@ const RESOURCE_PREFIX = "macsuite-aisuite";
 const MULESOFT_USER_DEFAULT = "mule_aws_si_suite_iam_user";
 const KMS_ADMIN_ROLE_DEFAULT = "ct-ado-aisuite-application-admin";
 const KMS_USER_ROLE_NAMES = [
-  "ct-ado-aisuite-developer-admin",
   "ct-ado-aisuite-manager",
   "ct-ado-cmcs-managers",
   "ct-ado-macpro-application-admin",

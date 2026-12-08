@@ -4,6 +4,14 @@ import { Construct } from "constructs";
 
 import { APPLICATION_NAME, type DeploymentConfig } from "../deployment-config";
 
+export const BUCKET_RETENTION_DAYS = {
+  data: 730,
+  code: 3650,
+  temp: 90,
+} as const;
+const NONCURRENT_VERSION_RETENTION_DAYS = 90;
+const INCOMPLETE_MULTIPART_UPLOAD_DAYS = 7;
+
 export interface StorageConstructProps {
   deploymentConfig: DeploymentConfig;
 }
@@ -39,21 +47,25 @@ export class StorageConstruct extends Construct {
       "DocumentsBucket",
       `${APPLICATION_NAME}-${name}-contract-rag`,
       protectedEnvironment,
+      BUCKET_RETENTION_DAYS.data,
     );
     this.postProcessingBucket = this.createBucket(
       "PostProcessingBucket",
       `${APPLICATION_NAME}-${name}-contract-rag-post-processing`,
       protectedEnvironment,
+      BUCKET_RETENTION_DAYS.data,
     );
     this.pipelineCodeBucket = this.createBucket(
       "PipelineCodeBucket",
       `${APPLICATION_NAME}-${name}-llm-pipeline-code`,
       protectedEnvironment,
+      BUCKET_RETENTION_DAYS.code,
     );
     this.pipelineTempBucket = this.createBucket(
       "PipelineTempBucket",
       `${APPLICATION_NAME}-${name}-llm-pipeline-temp`,
       protectedEnvironment,
+      BUCKET_RETENTION_DAYS.temp,
     );
 
     this.buckets = [
@@ -68,6 +80,7 @@ export class StorageConstruct extends Construct {
     id: string,
     bucketName: string,
     protectedEnvironment: boolean,
+    retentionDays: number,
   ): s3.Bucket {
     // Reference the central access-logs bucket (assumed to already exist).
     const accessLogsBucket = this.accessLogsBucket;
@@ -78,6 +91,21 @@ export class StorageConstruct extends Construct {
       bucketName,
       encryption: s3.BucketEncryption.S3_MANAGED,
       enforceSSL: true,
+      lifecycleRules: [
+        {
+          id: "retention",
+          enabled: true,
+          expiration: cdk.Duration.days(retentionDays),
+          noncurrentVersionExpiration: cdk.Duration.days(
+            NONCURRENT_VERSION_RETENTION_DAYS,
+          ),
+          abortIncompleteMultipartUploadAfter: cdk.Duration.days(
+            INCOMPLETE_MULTIPART_UPLOAD_DAYS,
+          ),
+        },
+        // S3 rejects ExpiredObjectDeleteMarker combined with expiration days in one rule.
+        { id: "expired-delete-markers", enabled: true, expiredObjectDeleteMarker: true },
+      ],
       removalPolicy: protectedEnvironment
         ? cdk.RemovalPolicy.RETAIN
         : cdk.RemovalPolicy.DESTROY,

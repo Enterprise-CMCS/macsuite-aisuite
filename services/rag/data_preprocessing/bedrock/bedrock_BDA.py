@@ -12,9 +12,9 @@ from common.utils.settings import aws_client,aws_session
 from botocore.exceptions import ClientError
 
 
-MAX_IN_FLIGHT = 10              
-POLL_DELAY_SECONDS = 20         
-BATCH_TIMEOUT_SECONDS = 3600    
+MAX_IN_FLIGHT = Helper.get_int_property("bda_max_in_flight")
+POLL_DELAY_SECONDS = Helper.get_int_property("bda_poll_delay_seconds")
+BATCH_TIMEOUT_SECONDS = Helper.get_int_property("bda_batch_timeout_seconds")
 bedrock_runtime = None
 bda_runtime_client = None
 bda_client = None

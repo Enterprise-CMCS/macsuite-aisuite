@@ -16,7 +16,11 @@ from data_preprocessing.parsing.recursive_text_splitter import RecursiveCharacte
 # numbers are read out of these elements first, in printed_page_map().
 SKIP_SUBTYPES = {"PAGE_NUMBER", "FOOTER", "HEADER"}
 
-MIN_CONTENT_CHARS = 3
+MIN_CONTENT_CHARS = Helper.get_int_property("min_content_chars")
+
+# Chunk length and overlap in characters (properties.<env>.ini).
+CHUNK_SIZE = Helper.get_int_property("chunk_size")
+CHUNK_OVERLAP = Helper.get_int_property("chunk_overlap")
 
 # BDA usually files the printed number as its own PAGE_NUMBER element. On the odd
 # page it lands in the footer or header instead, so those are read as well - but
@@ -240,7 +244,7 @@ def parsed_text_info(source_data):
 
 def chunk_text_docs(docs):
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1024, chunk_overlap=30, length_function=len,)
+        chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP, length_function=len,)
     chunked_docs = []
     for doc in docs:
         metadata = doc.get("metadata", {})

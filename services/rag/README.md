@@ -43,7 +43,7 @@ flowchart LR
    Data Automation, parses the text/table/image outputs, splits text into
    chunks, and writes one combined JSON per file to `RAG_Output/` in the
    post-processing bucket. Embedding starts only after every document succeeds.
-3. **RAG process** creates a new `embeddings_<requestKey>_<hash>_<state>` table
+3. **RAG process** creates a new `<requestKey>_<state>` table
    for the run and embeds every `RAG_Output/` JSON into it.
 4. **Requirement review** (Fargate) reviews every `legalRequirements` item
    against that table and writes the results to S3.
@@ -237,14 +237,19 @@ python -m search.routes.endpoint
   private cluster/subnets. Stack outputs include bootstrap cluster name, task
   definition ARN, security group, and subnet IDs (`RunTask` contract).
 - Bucket names and model IDs are injected via Lambda / ECS environment variables
-  (see below), which override matching keys in `aws.properties.ini`.
+  (see below), which override matching keys in `properties.<env>.ini`.
 
 ## Environment variables
 
-Path, model, and table defaults live in
-[`common/utils/aws.properties.ini`](common/utils/aws.properties.ini). Comments
-at the top of that file list env → property mappings. `Helper` applies env
-overrides first, then `[default]`.
+Path, model, table and tuning defaults live in one file per environment under
+`common/utils/`: [`properties.dev.ini`](common/utils/properties.dev.ini),
+[`properties.qa.ini`](common/utils/properties.qa.ini),
+[`properties.uat.ini`](common/utils/properties.uat.ini) and
+[`properties.prod.ini`](common/utils/properties.prod.ini). `APP_ENV` (`dev`, `qa`, `uat` or
+`prod`) picks the file; unset means `dev`. The files differ only in the environment's own bucket
+and secret names, and `tests/test_contract_config.py` checks they keep the same keys. The env →
+property mappings are `Helper.ENV_PROPERTY_OVERRIDES`. `Helper` applies env overrides first, then
+`[default]`.
 
 ### Cloud (injected by CDK)
 
@@ -279,7 +284,8 @@ database credentials always come from Secrets Manager.
 
 | Variable | Role |
 |----------|------|
-| `AIPropFile` | Path to an alternate properties INI (absolute or relative) |
+| `APP_ENV` | Environment whose `properties.<env>.ini` is loaded: `dev` (default), `qa`, `uat`, `prod` |
+| `AIPropFile` | Path to an alternate properties INI (absolute or relative); overrides `APP_ENV` |
 | `DB_SECRET_ARN` / `DB_SECRET_NAME` | Secrets Manager secret for app DB credentials (INI `vector-db-admin-secret` otherwise) |
 | `API_HOST`, `API_PORT`, `API_RELOAD` | API bind (defaults `0.0.0.0`, `8001`, `false`) |
 | Same bucket/model vars as cloud | Optional overrides over the shipped INI |
@@ -316,7 +322,10 @@ manifest:
 
 `legalRequirements` can hold any number of items; they stay in S3 at
 `manifests/<requestKey>/manifest.json` in the temp bucket rather than in the
-workflow state. `requestKey` must match `^[A-Za-z0-9_-]{1,80}$`, `state` is a
+workflow state. `requestKey` must match `^[A-Za-z0-9_-]{1,80}$`, start with a
+letter or digit and be at most 38 characters, because it names the run's Postgres
+table and the table's index names must fit in 63 characters (a UUID fits; table
+names are quoted in SQL, so one starting with a digit is fine); `state` is a
 two-letter code, ids and paths must be unique, and a manifest holds at most 500
 documents.
 
@@ -334,9 +343,10 @@ The Step Functions execution, named after `requestKey`, then:
 1. **Pre-processes** every document with the pre-processing Lambda
    (`data_preprocessing.pre_processing.handler`), at most 5 at once.
 2. **Creates** this run's embeddings table
-   `embeddings_<requestKey>_<hash>_<state>` (sanitized to lowercase/underscores,
-   always including an 8-char SHA-256 hash of `requestKey:state` and truncated
-   to at most 41 chars to fit Postgres's 63-byte index-name limit).
+   `<requestKey>_<state>`: the request key in lower case with `-` turned into `_`,
+   then the state code, e.g. `test-123-sr` + `WA` → `test_123_sr_wa`, or
+   `3f6c1e2a-8b4d-4c1e-9a77-2d5b0f1c9e41` + `MD` → `3f6c1e2a_8b4d_4c1e_9a77_2d5b0f1c9e41_md`.
+   Quote the name when querying it by hand: `SELECT count(*) FROM aisuite_schema."3f6c…_md";`
 3. **Embeds** every `RAG_Output` JSON into that table with the embeddings Lambda
    (`data_embeddings_storage.rag_process.handler`) and fails the run if 0 chunks
    were produced across all documents.
@@ -396,7 +406,7 @@ failed calls twice.
 The agent accepts a natural-language `query` and an optional `contract` table
 name. When `contract` is omitted, the search API reads the table named by
 `EMBEDDINGS_TABLE_NAME` (default `embeddings`); passing a manifest run's
-`embeddings_<requestKey>_<state>` table name searches that run's embeddings.
+`<requestKey>_<state>` table name searches that run's embeddings.
 
 ## Shared buckets (dev)
 
@@ -433,7 +443,7 @@ The bootstrap entrypoint is
 - creates the `vector` and `pg_trgm` extensions;
 - creates the dedicated `aisuite_schema` (not `public`) for application objects;
 - migrates any legacy `public.embeddings*` tables into `aisuite_schema`;
-- creates each contract’s embeddings table (from `aws.properties.ini`) and HNSW,
+- creates each contract’s embeddings table (from `properties.<env>.ini`) and HNSW,
   metadata GIN, trigram GIN, and full-text GIN indexes matching `table_setup.py`;
 - creates `aisuite_app` or safely updates its password from the app secret;
 - creates the shared `aisuite_app_owner` NOLOGIN group role, grants it to

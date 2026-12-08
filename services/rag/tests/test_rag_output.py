@@ -927,7 +927,7 @@ class EmbeddingProcessorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(inserted, 1)
         connection.executemany.assert_awaited_once()
         sql, batch = connection.executemany.call_args.args
-        self.assertIn("INSERT INTO aisuite_schema.embeddings_cms_regs", sql)
+        self.assertIn('INSERT INTO aisuite_schema."embeddings_cms_regs"', sql)
         self.assertEqual(batch, records)
 
 

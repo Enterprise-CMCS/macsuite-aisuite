@@ -15,6 +15,12 @@ from common.utils.helper import Helper
 from common.utils.logger import log
 from common.utils.settings import aws_client, aws_session
 
+IMAGE_MAX_TOKENS = Helper.get_int_property("image_max_tokens")
+IMAGE_MAX_ATTEMPTS = Helper.get_int_property("image_max_attempts")
+IMAGE_RETRY_DELAY_SECONDS = Helper.get_int_property("image_retry_delay_seconds")
+IMAGE_CONNECT_TIMEOUT_SECONDS = Helper.get_int_property("image_connect_timeout_seconds")
+IMAGE_READ_TIMEOUT_SECONDS = Helper.get_int_property("image_read_timeout_seconds")
+
 
 aws_client_s3 = None
 bedrock_runtime = None
@@ -62,13 +68,13 @@ def foundational_llm_model_image_analysis(image_string):
             }
         ],
         "inferenceConfig": {
-            "maxTokens": 1024,
+            "maxTokens": IMAGE_MAX_TOKENS,
             "temperature": 0.0,
             "topP": 1.0
         }
     })
 
-    max_attempts = 6
+    max_attempts = IMAGE_MAX_ATTEMPTS
     response = None
     for attempt in range(max_attempts):
         try:
@@ -83,7 +89,7 @@ def foundational_llm_model_image_analysis(image_string):
                 log.error(f"foundational_llm_model_image_analysis() Bedrock call failed after {max_attempts} attempts: {lcl_ex}")
                 raise
 
-            wait_time = (attempt + 1) * 5
+            wait_time = (attempt + 1) * IMAGE_RETRY_DELAY_SECONDS
             log.warning(f"foundational_llm_model_image_analysis() Bedrock call failed on attempt {attempt + 1}/{max_attempts}. Retrying in {wait_time} seconds. Error: {lcl_ex}")
             time.sleep(wait_time)
 
@@ -249,8 +255,8 @@ def invoke_parsed_images_data(source_key, namespace=None):
         bedrock_runtime = aws_client(
             'bedrock-runtime',
             config=Config(
-                connect_timeout=10,
-                read_timeout=120,
+                connect_timeout=IMAGE_CONNECT_TIMEOUT_SECONDS,
+                read_timeout=IMAGE_READ_TIMEOUT_SECONDS,
                 max_pool_connections=max_concurrent_image_calls + 2
             )
         )

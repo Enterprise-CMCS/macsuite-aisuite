@@ -64,7 +64,8 @@ export class DatabaseConstruct extends Construct {
       cloudwatchLogsRetention: logs.RetentionDays.ONE_MONTH,
       credentials: rds.Credentials.fromSecret(props.dbSecret),
       databaseName: DATABASE_NAME,
-      deletionProtection: protectedEnvironment,
+      deletionProtection: true,
+      iamAuthentication: true,
       engine: rds.DatabaseInstanceEngine.postgres({
         version: rds.PostgresEngineVersion.VER_16,
       }),

@@ -4,6 +4,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from common.utils.helper import Helper
 from search.routes import manifest_api
 
 logger = structlog.get_logger(__name__)
@@ -35,7 +36,7 @@ async def root():
         "service": "Agentic RAG API",
         "version": "2.0.0",
         "status": "operational",
-        "model": os.environ.get('BEDROCK_MODEL_ID', 'us.amazon.nova-2-lite-v1:0'),
+        "model": Helper.get_property("foundation_llm_model_id"),
         "endpoints": [
             {"path": "/manifest", "methods": ["POST"], "description": "Validate a MuleSoft manifest and start the review workflow"},
             {"path": "/manifest/{requestKey}", "methods": ["GET"], "description": "Manifest workflow status"},

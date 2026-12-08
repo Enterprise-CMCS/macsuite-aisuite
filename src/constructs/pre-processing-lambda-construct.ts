@@ -65,6 +65,8 @@ export class PreProcessingLambdaConstruct extends Construct {
       description:
         "Pre-processes document with Bedrock Data Automation.",
       environment: {
+        // Picks services/rag/common/utils/properties.<APP_ENV>.ini.
+        APP_ENV: name,
         BEDROCK_EMBED_MODEL_ID,
         BEDROCK_MODEL_ID,
         DOCUMENTS_BUCKET: props.documentsBucket.bucketName,
