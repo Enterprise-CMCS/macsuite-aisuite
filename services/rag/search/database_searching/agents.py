@@ -21,14 +21,17 @@ from difflib import SequenceMatcher
 
 # ==================================CONFIGURATION============================
  
-MAX_SEARCHES = 3
+# Review settings come from properties.<env>.ini. The confidence thresholds stay here: the prompts below quote them.
+MAX_SEARCHES = Helper.get_int_property("review_max_searches")
 HIGH_CONFIDENCE_THRESHOLD = 0.70
 MEDIUM_CONFIDENCE_THRESHOLD = 0.40
 
 # Shared regulatory reference (42 CFR Part 438 + CMS State Guide).
 # Used only as interpretive context for Stage 2, never as contract evidence.
-MAX_REFERENCE_CHUNKS = 5
-MAX_REFERENCE_CHARS = 6000
+MAX_REFERENCE_CHUNKS = Helper.get_int_property("review_max_reference_chunks")
+MAX_REFERENCE_CHARS = Helper.get_int_property("review_max_reference_chars")
+AGENT_RETRIES = Helper.get_int_property("review_agent_retries")
+DECISION_MAX_TOKENS = Helper.get_int_property("review_decision_max_tokens")
 
 # Stage 2 decision confidence (HIGH/MEDIUM/LOW) sets the band shown in Status.
 # Numeric retrieval confidence is passed to Stage 2 as an input and kept as a
@@ -710,7 +713,7 @@ async def retry_failed_search(context: RunContext[ContractDeps],*,call: ToolCall
 evidence_agent = Agent(bedrock_model(),deps_type=ContractDeps,system_prompt=EVIDENCE_SYSTEM_PROMPT,
     model_settings={"temperature": 0.0,"top_p": 1.0,},
     tools=[search_contract], capabilities=[review_hooks, bedrock_hooks,],
-    retries=3,
+    retries=AGENT_RETRIES,
     name="evidence_agent",)
  
 # STAGE 2 AGENT
@@ -719,19 +722,19 @@ evidence_agent = Agent(bedrock_model(),deps_type=ContractDeps,system_prompt=EVID
 # Effort: "low" | "medium" | "high". Reasoning tokens count toward max_tokens.
 # If Bedrock rejects the request (ValidationException), remove temperature,
 # top_p and max_tokens below and try again.
-DECISION_REASONING_EFFORT = "medium"
+DECISION_REASONING_EFFORT = Helper.get_property("review_decision_reasoning_effort")
 
 decision_agent = Agent(bedrock_model(), system_prompt=DECISION_SYSTEM_PROMPT,
     model_settings={
         "temperature": 0.0,
         "top_p": 1.0,
-        "max_tokens": 8000,
+        "max_tokens": DECISION_MAX_TOKENS,
         "bedrock_additional_model_requests_fields": {
             "reasoningConfig": {"type": "enabled", "maxReasoningEffort": DECISION_REASONING_EFFORT},
         },
     },
     capabilities=[bedrock_hooks,],
-    retries=3,
+    retries=AGENT_RETRIES,
     name="decision_agent",)
  
 # EVIDENCE VERIFICATION

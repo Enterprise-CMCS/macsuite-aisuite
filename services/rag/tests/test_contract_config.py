@@ -128,7 +128,7 @@ class ActiveContractResolutionTests(unittest.TestCase):
         self.assertIsNone(resolve_active_contract_section(config))
 
     def test_shipped_dev_ini_configures_common_and_manifest_prefixes(self):
-        shipped = _RAG_ROOT / "common" / "utils" / "aws.properties.ini"
+        shipped = _RAG_ROOT / "common" / "utils" / "properties.dev.ini"
         config = load_config(str(shipped))
         self.assertEqual(get_config_property(config, "manifest_prefix"), "manifests/")
         self.assertEqual(get_config_property(config, "results_prefix"), "manifest-results/")
@@ -158,7 +158,7 @@ class ActiveContractResolutionTests(unittest.TestCase):
     def test_create_sql_uses_validated_table_name(self):
         sql = create_embeddings_table_sql("embeddings_tn_6756_tenncare")
         self.assertIn(
-            "CREATE TABLE IF NOT EXISTS aisuite_schema.embeddings_tn_6756_tenncare",
+            'CREATE TABLE IF NOT EXISTS aisuite_schema."embeddings_tn_6756_tenncare"',
             sql,
         )
         self.assertIn("VECTOR(1536)", sql)
@@ -167,7 +167,7 @@ class ActiveContractResolutionTests(unittest.TestCase):
         statements = embeddings_index_statements("embeddings_tn_6756_tenncare")
         self.assertTrue(statements)
         for statement in statements:
-            self.assertIn("ON aisuite_schema.embeddings_tn_6756_tenncare", statement)
+            self.assertIn('ON aisuite_schema."embeddings_tn_6756_tenncare"', statement)
 
     def test_index_names_match_statements(self):
         table = "embeddings_tn_6756_tenncare"

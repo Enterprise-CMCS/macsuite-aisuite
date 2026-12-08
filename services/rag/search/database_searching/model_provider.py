@@ -13,15 +13,15 @@ from common.utils.logger import log
 REVIEW_MODEL_SETTINGS = BedrockModelSettings(
     temperature=0.0,
     top_p=1.0,
-    max_tokens=4096,
+    max_tokens=Helper.get_int_property("review_model_max_tokens"),
 )
 
 
 MODEL_ERROR_STATUS = 424
 
-MODEL_ATTEMPTS = 3
+MODEL_ATTEMPTS = Helper.get_int_property("review_model_attempts")
 
-RETRY_BACKOFF_SECONDS = 1.0
+RETRY_BACKOFF_SECONDS = Helper.get_float_property("review_model_retry_backoff_seconds")
 
 _provider = None
 

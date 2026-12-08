@@ -1,11 +1,13 @@
 import json 
 import asyncio
+import time
 import boto3
 import os
 import numpy as np
 
 from common.utils.settings import aws_client
 from common.utils.settings import MODEL_ID, EMBEDDING_DIMENSION
+
 
 
 class BedrockEmbeddingClient:
@@ -35,18 +37,24 @@ class BedrockEmbeddingClient:
                 "input_type": "search_document"
             }
         
-        try:
-            response = self.client.invoke_model(
-                modelId=self.model_id,
-                contentType='application/json',
-                accept='application/json',
-                body=json.dumps(request_body)
-            )
-        except Exception as e:
-            print(f"Error invoking model '{self.model_id}'")
-            print(f"Text preview: '{text[:100]}...'")
-            print(f"Request body: {json.dumps(request_body)}")
-            raise
+        for attempt in range(6):
+            try:
+                response = self.client.invoke_model(
+                    modelId=self.model_id,
+                    contentType='application/json',
+                    accept='application/json',
+                    body=json.dumps(request_body)
+                )
+                break
+            except Exception as e:
+                print(f"Error invoking model '{self.model_id}': {e}")
+                if attempt < 5:
+                    print(f"Retrying in 60 seconds (attempt {attempt + 1}/6)...")
+                    time.sleep(60)
+                else:
+                    print(f"Text preview: '{text[:100]}...'")
+                    print(f"Request body: {json.dumps(request_body)}")
+                    raise
 
         response_body = json.loads(response['body'].read())
         
@@ -91,5 +99,3 @@ class BedrockEmbeddingClient:
             
         results = await asyncio.gather(*(bounded_embedding(text) for text in texts), return_exceptions=True)
         return results
-    
-    

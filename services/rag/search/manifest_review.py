@@ -22,10 +22,11 @@ from common.utils.manifest import (
 from data_preprocessing.bedrock.bda_results import rag_output_key
 from search.database_searching.review_models import page_number, simplify_doc_id
 
-DEFAULT_CONCURRENCY = 4
-MAX_FAILED_REVIEW_RATIO = 0.2
+# Review run settings (properties.<env>.ini). REVIEW_CONCURRENCY still overrides the concurrency at run time.
+DEFAULT_CONCURRENCY = Helper.get_int_property("review_concurrency")
+MAX_FAILED_REVIEW_RATIO = Helper.get_float_property("review_max_failed_ratio")
 NOT_FOUND = "Not found"
-PROGRESS_LOG_EVERY = 50
+PROGRESS_LOG_EVERY = Helper.get_int_property("review_progress_log_every")
 _S3_WORKERS = 16
 _VALID_CONFIDENCE = frozenset({"HIGH", "MEDIUM", "LOW"})
 _ITEM_KEY_RE = re.compile(r"(\d+)\.json$")

@@ -1,6 +1,8 @@
 from common.utils.helper import Helper
 from common.utils.settings import aws_client, AWS_REGION, MODEL_ID
 
+RERANK_TOP_K = Helper.get_int_property("rerank_top_k")
+
 
 class CohereReranker:
     
@@ -10,7 +12,7 @@ class CohereReranker:
         self.region = AWS_REGION
         self.model_package_arn = f"arn:aws:bedrock:{self.region}::foundation-model/{self.model_id}"
 
-    async def rerank_results(self, query, documents, top_k: int = 5):
+    async def rerank_results(self, query, documents, top_k: int = RERANK_TOP_K):
 
         if not documents:
             return []

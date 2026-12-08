@@ -10,10 +10,14 @@ def validate_app_schema(schema_name: str = APP_SCHEMA) -> str:
     return validate_embeddings_table_name(schema_name)
 
 
+def quoted_table_name(table_name: str) -> str:
+    """The table name in double quotes, so a name that starts with a digit is valid SQL."""
+    return f'"{validate_embeddings_table_name(table_name)}"'
+
+
 def qualified_embeddings_table(table_name: str) -> str:
-    table = validate_embeddings_table_name(table_name)
     schema = validate_app_schema()
-    return f"{schema}.{table}"
+    return f"{schema}.{quoted_table_name(table_name)}"
 
 
 def create_embeddings_table_sql(table_name, embedding_dimension=EMBEDDING_DIMENSION):

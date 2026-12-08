@@ -33,14 +33,14 @@ class Helper:
         return None
 
     @staticmethod
-    def resolve_config_path(config_file='aws.properties.ini'):
+    def resolve_config_path(config_file=None):
         return contract_cfg.resolve_config_path(
             config_file,
             utils_dir=os.path.dirname(os.path.abspath(__file__)),
         )
 
     @staticmethod
-    def load_config(config_file='aws.properties.ini'):
+    def load_config(config_file=None):
         config_path = Helper.resolve_config_path(config_file)
         try:
             return contract_cfg.load_config(config_path)
@@ -57,7 +57,7 @@ class Helper:
         return contract_cfg.resolve_active_contract_section(config)
 
     @staticmethod
-    def list_embeddings_table_names(config_file='aws.properties.ini'):
+    def list_embeddings_table_names(config_file=None):
         config = Helper.load_config(config_file)
         return contract_cfg.list_embeddings_table_names_from_config(config)
 
@@ -66,7 +66,7 @@ class Helper:
         return contract_cfg.validate_embeddings_table_name(table_name)
 
     @staticmethod
-    def get_embeddings_table_name(config_file='aws.properties.ini', default="embeddings"):
+    def get_embeddings_table_name(config_file=None, default="embeddings"):
         name = Helper.get_property(
             "embeddings_table_name",
             config_file=config_file,
@@ -75,7 +75,7 @@ class Helper:
         return Helper.validate_embeddings_table_name(name.strip())
 
     @staticmethod
-    def get_common_embeddings_table_name(config_file='aws.properties.ini'):
+    def get_common_embeddings_table_name(config_file=None):
         env_value = Helper.get_env_property("common_embeddings_table_name")
         if env_value:
             return contract_cfg.validate_embeddings_table_name(env_value)
@@ -83,7 +83,7 @@ class Helper:
         return contract_cfg.common_embeddings_table_name(config)
 
     @staticmethod
-    def get_common_input_prefix(config_file='aws.properties.ini'):
+    def get_common_input_prefix(config_file=None):
         env_value = Helper.get_env_property("common_input_prefix")
         if env_value:
             return contract_cfg.normalize_s3_prefix(env_value)
@@ -91,7 +91,7 @@ class Helper:
         return contract_cfg.common_input_prefix(config)
 
     @staticmethod
-    def get_property(str_property_name, config_file='aws.properties.ini', default=_RAISE_IF_MISSING):
+    def get_property(str_property_name, config_file=None, default=_RAISE_IF_MISSING):
         env_value = Helper.get_env_property(str_property_name)
         if env_value:
             log.debug(f"get_property() Property name = {str_property_name} resolved from environment.")
@@ -116,7 +116,17 @@ class Helper:
             raise lclEx
 
     @staticmethod
-    def get_config_aws_properties(config_file='aws.properties.ini'):
+    def get_int_property(str_property_name):
+        """A whole-number setting; raises if it is missing from the property file."""
+        return int(Helper.get_property(str_property_name))
+
+    @staticmethod
+    def get_float_property(str_property_name):
+        """A decimal setting; raises if it is missing from the property file."""
+        return float(Helper.get_property(str_property_name))
+
+    @staticmethod
+    def get_config_aws_properties(config_file=None):
         ai_prop_file = os.getenv("AIPropFile")
         if ai_prop_file is not None and ai_prop_file != "":
             config_file = ai_prop_file.strip()

@@ -1,6 +1,8 @@
 import asyncio
 from dataclasses import dataclass
 import json
+import re
+import time
 
 from common.utils.aws_files_access import object_keys
 from common.utils.contract_config import validate_embeddings_table_name
@@ -13,7 +15,8 @@ from data_embeddings_storage.database.data_processing_embeddings import Embeddin
 from data_embeddings_storage.database.embeddings_schema import qualified_embeddings_table
 from data_embeddings_storage.database.table_setup import create_embedding_table
 
-EMBED_BATCH_SIZE = 30
+# Rows per database insert (properties.<env>.ini).
+EMBED_BATCH_SIZE = Helper.get_int_property("embed_insert_batch_size")
 SOURCE_METADATA_KEY = "rag_output_key"
 
 
@@ -50,7 +53,7 @@ def _load_rag_documents(key):
         doc for doc in raw_documents
         if isinstance(doc, dict) and doc.get("text")
     ]
-    log.info(f"{len(documents)} document(s) to embed from {key} ({version})")
+    log.info(f"{len(documents)} chunk(s) to embed from {key} ({version})")
     return LoadedRagSource(bucket=bucket, key=key, documents=documents, version=version)
 
 
@@ -119,7 +122,8 @@ async def _replace_source_embeddings(source, table_name, key):
 
 
 def _validate_manifest_table(table_name):
-    if not isinstance(table_name, str) or not table_name.startswith("embeddings_"):
+    # Manifest tables are <requestKey>_<state> (see manifest_embeddings_table_name).
+    if not isinstance(table_name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_]*_[a-z]{2}", table_name):
         raise ValueError(f"Invalid manifest embeddings table '{table_name}'.")
     if len(table_name) > MAX_TABLE_NAME_LEN:
         raise ValueError(f"Embeddings table '{table_name}' exceeds {MAX_TABLE_NAME_LEN} characters.")
@@ -165,10 +169,26 @@ async def _embed(event):
         raise ValueError(f"'{key}' is not a {RAG_OUTPUT_PREFIX} JSON object.")
 
     source = _load_rag_documents(key)
-    status = await _replace_source_embeddings(source, table_name, key)
-    if status.get("stale"):
-        raise RuntimeError(f"Source {key} changed while embedding into {table_name}; retry required.")
-    return {"key": key, "tableName": table_name, "embedded": status["postgres_processed"]}
+    chunk_count = len(source.documents)
+    print(f"Starting embeddings for {key} into {table_name}: {chunk_count} chunk(s)")
+    started = time.perf_counter()
+    try:
+        status = await _replace_source_embeddings(source, table_name, key)
+        if status.get("stale"):
+            raise RuntimeError(f"Source {key} changed while embedding into {table_name}; retry required.")
+    except Exception as exc:
+        # Nothing is committed when embedding or the insert fails, so every chunk counts as failed.
+        print(
+            f"Embeddings failed for {key} into {table_name}: {chunk_count} chunk(s), "
+            f"inserted=0, failed={chunk_count}, {time.perf_counter() - started:.1f}s: {exc}"
+        )
+        raise
+    inserted = status["postgres_processed"]
+    print(
+        f"Finished embeddings for {key} into {table_name}: {chunk_count} chunk(s), "
+        f"inserted={inserted}, failed={chunk_count - inserted}, {time.perf_counter() - started:.1f}s"
+    )
+    return {"key": key, "tableName": table_name, "embedded": inserted}
 
 
 ACTIONS = {"create_table": _create_table, "embed": _embed}

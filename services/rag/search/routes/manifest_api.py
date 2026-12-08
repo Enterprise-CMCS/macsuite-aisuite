@@ -41,7 +41,8 @@ router = APIRouter(prefix="/manifest", tags=["Manifest"])
 _HEAD_OBJECT_WORKERS = 16
 _MAX_REPORTED_ERRORS = 50
 _MAX_EMBEDDED_COUNT_PLACEHOLDER = 999_999_999
-DEFAULT_MAX_MANIFEST_BODY_BYTES = 5 * 1024 * 1024
+# MAX_MANIFEST_BODY_BYTES overrides this at run time.
+DEFAULT_MAX_MANIFEST_BODY_BYTES = Helper.get_int_property("max_manifest_body_bytes")
 MAX_WORKFLOW_INPUT_BYTES = 256 * 1024
 # Leave headroom below API Gateway's 10 MiB buffered REST response ceiling.
 MAX_RESULTS_RESPONSE_BYTES = 9 * 1024 * 1024

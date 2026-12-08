@@ -84,6 +84,8 @@ export class BootstrapConstruct extends Construct {
         "-m",
         "data_embeddings_storage.database.bootstrap",
       ],
+      // Picks services/rag/common/utils/properties.<APP_ENV>.ini (contract table names).
+      environment: { APP_ENV: name },
       image: ecs.ContainerImage.fromEcrRepository(props.repository, imageTag),
       readonlyRootFilesystem: true,
       logging: ecs.LogDrivers.awsLogs({

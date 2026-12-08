@@ -12,7 +12,7 @@ def get_secret():
     if not secret_name:
         raise Exception(
             "get_secret() Database secret is not configured. Set DB_SECRET_ARN, "
-            "or 'vector-db-admin-secret' in aws.properties.ini.")
+            "or 'vector-db-admin-secret' in properties.<env>.ini.")
     log.debug(f"get_secret() secret_name= {secret_name}")
 
     secrets_client = aws_client(Helper.get_property("aws_client_secretsmanager", default="secretsmanager"))

@@ -23,9 +23,13 @@ def _flatten_embedding(embedding):
     return embedding_flat
 
 
+# Bedrock requests one embeddings run sends at the same time (properties.<env>.ini).
+MAX_CONCURRENT_REQUESTS = Helper.get_int_property("embed_max_concurrent_requests")
+
+
 class EmbeddingProcessor:
 
-    def __init__(self, max_concurrent_requests=10, table_name=None):
+    def __init__(self, max_concurrent_requests=MAX_CONCURRENT_REQUESTS, table_name=None):
         self.embedding_client = BedrockEmbeddingClient()
         self.max_concurrent_requests = max_concurrent_requests
         self.table_name = table_name or Helper.get_embeddings_table_name()
@@ -40,7 +44,6 @@ class EmbeddingProcessor:
         for i in range(0, len(data), batch_size):
             batch = data[i:i + batch_size]
             batch_num = i // batch_size + 1
-            print(f"\nProcessing batch {batch_num}: {len(batch)} items")
 
             filtered_batch = [item for item in batch if _non_empty_text(item)]
             skipped = len(batch) - len(filtered_batch)
@@ -56,7 +59,6 @@ class EmbeddingProcessor:
                 continue
 
             texts = [_non_empty_text(item) for item in filtered_batch]
-            print(f"Generating embeddings for {len(filtered_batch)} items...")
             try:
                 embeddings = await self.embedding_client.batch_get_embeddings(
                     texts,

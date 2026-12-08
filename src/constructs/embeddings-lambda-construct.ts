@@ -61,6 +61,8 @@ export class EmbeddingsLambdaConstruct extends Construct {
       description:
         "Creates embeddings table in RDS PostgreSQL.",
       environment: {
+        // Picks services/rag/common/utils/properties.<APP_ENV>.ini.
+        APP_ENV: name,
         BEDROCK_EMBED_MODEL_ID,
         COMMON_EMBEDDINGS_TABLE_NAME,
         COMMON_INPUT_PREFIX,
