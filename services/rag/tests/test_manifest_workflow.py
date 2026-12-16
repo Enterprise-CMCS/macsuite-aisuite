@@ -316,38 +316,34 @@ class ResultMappingTests(unittest.TestCase):
     def test_found_in_reports_page_ranges_per_document(self):
         found_in = manifest_review.found_in
 
-        self.assertEqual(found_in([evidence(87)], self.labels), "DOC-001: Page 88")
+        self.assertEqual(found_in([evidence(87)], self.labels), "amendment.pdf: Page 88")
         self.assertEqual(
             found_in([evidence(page) for page in (44, 40, 41, 42, 43)], self.labels),
-            "DOC-001: Pages 41-45",
+            "amendment.pdf: Pages 41-45",
+        )
+        self.assertEqual(
+            found_in([evidence(82), evidence(214), evidence(224)], self.labels),
+            "amendment.pdf: Pages 83, 215, 225",
         )
         self.assertEqual(
             found_in([evidence(2), evidence(6, doc_id="supporting-2.docx")], self.labels),
-            "DOC-001: Page 3; DOC-003: Page 7",
+            "amendment.pdf: Page 3; supporting-2.docx: Page 7",
         )
         self.assertEqual(found_in([], self.labels), "Not found")
 
-    def test_found_in_omits_document_label_only_for_single_document_manifest(self):
+    def test_found_in_includes_filename_for_single_document_manifest(self):
         single_manifest = Manifest.model_validate(
             manifest_payload(documents=[manifest_payload()["documents"][0]])
         )
         single_labels = manifest_review.document_labels(single_manifest)
 
-        self.assertEqual(manifest_review.found_in([evidence(87)], single_labels), "Page 88")
+        self.assertEqual(manifest_review.found_in([evidence(87)], single_labels), "amendment.pdf: Page 88")
         self.assertEqual(
             manifest_review.found_in([evidence(page) for page in (44, 40, 41, 42, 43)], single_labels),
-            "Pages 41-45",
-        )
-        self.assertEqual(
-            manifest_review.found_in([evidence(2)], self.labels),
-            "DOC-001: Page 3",
-        )
-        self.assertEqual(
-            manifest_review.found_in([evidence(2)], single_labels, single_document=False),
-            "DOC-001: Page 3",
+            "amendment.pdf: Pages 41-45",
         )
 
-    def test_shared_basenames_keep_distinct_document_ids_and_pages(self):
+    def test_shared_basenames_keep_distinct_document_labels_and_pages(self):
         manifest = Manifest.model_validate(
             manifest_payload(
                 documents=[
@@ -368,7 +364,7 @@ class ResultMappingTests(unittest.TestCase):
                 ],
                 labels,
             ),
-            "DOC-001: Page 3; DOC-002: Page 7",
+            "DOC-001 (contract.pdf): Page 3; DOC-002 (contract.pdf): Page 7",
         )
         self.assertEqual(
             manifest_review.found_in(
@@ -383,7 +379,7 @@ class ResultMappingTests(unittest.TestCase):
                 ],
                 labels,
             ),
-            "DOC-001: Page 3; DOC-002: Page 5; DOC-003: Page 9",
+            "DOC-001 (contract.pdf): Page 3; DOC-002 (contract.pdf): Page 5; addendum.pdf: Page 9",
         )
         review = RequirementReview(
             requirement="Shared basename check",
@@ -407,6 +403,8 @@ class ResultMappingTests(unittest.TestCase):
             decision_response="The network adequacy requirement is met.",
             evidence=[
                 evidence(40, quote="maintain a network", chunk_id=12),
+                evidence(41, quote="maintain a network", chunk_id=14),
+                evidence(6, doc_id="supporting-2.docx", quote="provide annual report", chunk_id=15),
                 EvidenceRecord(quote="paraphrased", chunk_id=13, doc_id="amendment.pdf", page=90, verified=False),
             ],
         )
@@ -419,7 +417,12 @@ class ResultMappingTests(unittest.TestCase):
         )
         self.assertEqual(
             (result.siRecommendation, result.confidence, result.foundIn, result.citedText),
-            ("MET", "HIGH", "DOC-001: Page 41", "maintain a network"),
+            (
+                "MET",
+                "HIGH",
+                "amendment.pdf: Pages 41-42; supporting-2.docx: Page 7",
+                "amendment.pdf: maintain a network\n\nsupporting-2.docx: provide annual report",
+            ),
         )
         self.assertEqual(result.rationale, "The network adequacy requirement is met.")
         self.assertEqual(result.reasoning, "Section 7.2 sets time and distance standards on page 41.")
@@ -504,12 +507,13 @@ class RunReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertCountEqual([call.args[0].id for call in review.await_args_list], [second.id, third.id])
         self.assertEqual([item.id for item in results.legalRequirements], [first.id, second.id, third.id])
         self.assertEqual(results.legalRequirements[0].rationale, "checkpointed")
-        self.assertEqual(results.legalRequirements[1].foundIn, "DOC-001: Page 1")
+        self.assertEqual(results.legalRequirements[1].foundIn, "amendment.pdf: Page 1")
+        self.assertEqual(results.legalRequirements[1].citedText, "amendment.pdf: quoted text")
         self.assertEqual(sorted(store.saved_items), [1, 2])
         self.assertIs(store.saved_results, results)
         self.assertEqual((results.requestKey, results.state), (REQUEST_KEY, "MD"))
 
-    async def test_single_document_manifest_omits_document_label_in_results(self):
+    async def test_single_document_manifest_includes_filename_in_results(self):
         manifest = Manifest.model_validate(
             manifest_payload(
                 documents=[manifest_payload()["documents"][0]],
@@ -520,7 +524,8 @@ class RunReviewTests(unittest.IsolatedAsyncioTestCase):
 
         results = await manifest_review.run_review(manifest, store, self._reviewer())
 
-        self.assertEqual(results.legalRequirements[0].foundIn, "Page 1")
+        self.assertEqual(results.legalRequirements[0].foundIn, "amendment.pdf: Page 1")
+        self.assertEqual(results.legalRequirements[0].citedText, "amendment.pdf: quoted text")
 
     async def test_failed_reviews_are_reported_but_not_checkpointed(self):
         manifest = self._manifest(5)

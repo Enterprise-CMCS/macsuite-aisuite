@@ -74,37 +74,48 @@ class ReviewStore:
 
 
 def document_labels(manifest):
-    """Map each source key, RAG_Output key, and unambiguous basename back to MuleSoft's documentId."""
-    by_exact_key = {}
+    """Map each source key, RAG_Output key, and unambiguous basename to the document filename."""
+    docs = [(doc, os.path.basename(doc.s3.path) or doc.documentId) for doc in manifest.documents]
     counts = {}
-    by_basename = {}
-    for doc in manifest.documents:
-        by_exact_key[doc.s3.path] = doc.documentId
-        by_exact_key[rag_output_key(doc.s3.path)] = doc.documentId
-        by_exact_key[rag_output_key(doc.s3.path, namespace=manifest.requestKey)] = doc.documentId
-        base = simplify_doc_id(os.path.basename(doc.s3.path))
+    for _, filename in docs:
+        base = simplify_doc_id(filename)
         counts[base] = counts.get(base, 0) + 1
-        by_basename[base] = doc.documentId
-    unambiguous_basenames = {base: doc_id for base, doc_id in by_basename.items() if counts[base] == 1}
+
+    by_exact_key = {}
+    unambiguous_basenames = {}
+    for doc, filename in docs:
+        base = simplify_doc_id(filename)
+        label = filename if counts[base] == 1 else f"{doc.documentId} ({filename})"
+        by_exact_key[doc.s3.path] = label
+        by_exact_key[rag_output_key(doc.s3.path)] = label
+        by_exact_key[rag_output_key(doc.s3.path, namespace=manifest.requestKey)] = label
+        if counts[base] == 1:
+            unambiguous_basenames[base] = label
     return {**unambiguous_basenames, **by_exact_key}
 
 
-def found_in(evidence, labels, *, single_document=None):
-    """Format verified page locations (e.g. 'Page 88' for a single-document manifest, or 'DOC-001: Page 3; DOC-003: Page 7')."""
+def _record_label(record, labels):
+    doc_id = record.doc_id or ""
+    source_key = record.source_key or ""
+    return (
+        labels.get(source_key)
+        or labels.get(doc_id)
+        or labels.get(simplify_doc_id(os.path.basename(doc_id)))
+        or os.path.basename(source_key)
+        or os.path.basename(doc_id)
+        or source_key
+        or doc_id
+    )
+
+
+def found_in(evidence, labels):
+    """Format verified page locations (e.g. 'amendment.pdf: Page 88' or 'amendment.pdf: Page 3; supporting-2.docx: Page 7')."""
     pages_by_doc = {}
     for record in evidence:
         number = page_number(record.page, record.printed_page)
         if not number:
             continue
-        doc_id = record.doc_id or ""
-        source_key = record.source_key or ""
-        label = (
-            labels.get(source_key)
-            or labels.get(doc_id)
-            or labels.get(simplify_doc_id(os.path.basename(doc_id)))
-            or source_key
-            or doc_id
-        )
+        label = _record_label(record, labels)
         # Order by physical page index so printed roman numerals stay in document order.
         pages_by_doc.setdefault(label, {}).setdefault(number, record.page or 0)
 
@@ -124,13 +135,22 @@ def found_in(evidence, labels, *, single_document=None):
         span = f"{'Page' if len(ordered_pages) == 1 else 'Pages'} {page_text}"
         formatted.append((label, span))
 
-    omit_label = len(set(labels.values())) == 1 if single_document is None else bool(single_document)
-    if omit_label and len(formatted) == 1:
-        return formatted[0][1]
     return "; ".join(f"{label}: {span}" if label else span for label, span in formatted)
 
 
-def to_result(requirement, review, labels, *, single_document=None):
+def cited_text(evidence, labels):
+    """Format verified quotes prefixed with the source document filename."""
+    entries = []
+    for record in evidence:
+        quote = record.quote.strip()
+        if not quote:
+            continue
+        label = _record_label(record, labels)
+        entries.append(f"{label}: {quote}" if label else quote)
+    return "\n\n".join(dict.fromkeys(entries))
+
+
+def to_result(requirement, review, labels):
     """Convert an agent RequirementReview into MuleSoft's RequirementResult contract."""
     evidence = [record for record in review.evidence if record.verified]
     failed = bool(review.error)
@@ -151,8 +171,8 @@ def to_result(requirement, review, labels, *, single_document=None):
         **requirement.model_dump(),
         siRecommendation="MET" if review.status == "MET" and not failed else "UNCLEAR",
         confidence=confidence,
-        foundIn=found_in(evidence, labels, single_document=single_document),
-        citedText="\n\n".join(dict.fromkeys(record.quote.strip() for record in evidence if record.quote.strip())),
+        foundIn=found_in(evidence, labels),
+        citedText=cited_text(evidence, labels),
         rationale=rationale,
         reasoning=reasoning.strip(),
         error=review.error or None,
@@ -175,12 +195,11 @@ async def run_review(manifest, store, review, concurrency=DEFAULT_CONCURRENCY):
     )
 
     labels = document_labels(manifest)
-    single_document = len(manifest.documents) == 1
     semaphore = asyncio.Semaphore(concurrency)
 
     async def review_one(index, requirement):
         async with semaphore:
-            result = to_result(requirement, await review(requirement), labels, single_document=single_document)
+            result = to_result(requirement, await review(requirement), labels)
         if not result.error:
             await asyncio.to_thread(store.save_item, index, result)
         results[index] = result
