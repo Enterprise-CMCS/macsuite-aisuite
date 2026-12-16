@@ -18,6 +18,7 @@ from data_embeddings_storage.database.embeddings_schema import (  # noqa: E402
 from data_embeddings_storage.database.table_objects import (  # noqa: E402
     ensure_indexes,
     ensure_owner,
+    ensure_table,
     missing_indexes,
 )
 
@@ -29,6 +30,27 @@ class _SqlStateError(Exception):
 
 
 class TableObjectsTests(unittest.IsolatedAsyncioTestCase):
+    async def test_ensure_table_creates_table_and_stamps_created_at_comment(self):
+        connection = AsyncMock()
+        connection.execute = AsyncMock()
+
+        ok = await ensure_table(connection, "embeddings_tn_6756_tenncare")
+
+        self.assertTrue(ok)
+        executed = [c.args[0] for c in connection.execute.await_args_list]
+        self.assertEqual(len(executed), 2)
+        self.assertIn('CREATE TABLE IF NOT EXISTS aisuite_schema."embeddings_tn_6756_tenncare"', executed[0])
+        self.assertIn("obj_description", executed[1])
+        self.assertIn("COMMENT ON TABLE", executed[1])
+
+    async def test_ensure_table_returns_false_on_comment_42501(self):
+        connection = AsyncMock()
+        connection.execute = AsyncMock(side_effect=[None, _SqlStateError("42501")])
+
+        ok = await ensure_table(connection, "embeddings_tn_6756_tenncare")
+
+        self.assertFalse(ok)
+
     async def test_ensure_indexes_returns_false_on_42501(self):
         connection = AsyncMock()
         connection.execute = AsyncMock(side_effect=_SqlStateError("42501"))

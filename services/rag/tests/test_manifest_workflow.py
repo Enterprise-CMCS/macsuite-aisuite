@@ -548,6 +548,38 @@ class RunReviewTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertIsNone(store.saved_results)
 
+    async def test_review_store_uses_versioned_checkpoint_prefix(self):
+        manifest = self._manifest(2)
+        first, second = manifest.legalRequirements
+        prefix = manifest_review.review_item_prefix(REQUEST_KEY)
+        self.assertTrue(prefix.endswith("/items/v2/"))
+
+        valid_body = self._checkpoint(first).model_copy(
+            update={
+                "foundIn": "amendment.pdf: Page 1",
+                "citedText": "amendment.pdf: quoted text",
+            }
+        ).model_dump_json()
+
+        written = {}
+
+        def fake_write(_s3, _bucket, key, body):
+            written[key] = body
+
+        store = manifest_review.ReviewStore(MagicMock(), TEMP_BUCKET, REQUEST_KEY)
+        with (
+            patch.object(manifest_review, "list_s3_keys", return_value=[f"{prefix}000000.json"]) as list_keys,
+            patch.object(manifest_review, "read_s3_many", return_value=[valid_body]),
+            patch.object(manifest_review, "write_s3_json", side_effect=fake_write),
+        ):
+            results = await manifest_review.run_review(manifest, store, self._reviewer(), concurrency=2)
+
+        list_keys.assert_called_once_with(store._s3, TEMP_BUCKET, prefix, suffix=".json")
+        self.assertEqual(results.legalRequirements[0].foundIn, "amendment.pdf: Page 1")
+        self.assertEqual(results.legalRequirements[1].foundIn, "amendment.pdf: Page 1")
+        self.assertEqual(results.legalRequirements[1].citedText, "amendment.pdf: quoted text")
+        self.assertIn(f"{prefix}000001.json", written)
+
 
 class ManifestApiTests(unittest.TestCase):
     def setUp(self):

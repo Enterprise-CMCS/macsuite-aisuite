@@ -192,6 +192,8 @@ class BootstrapHelpersTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls[0].args, ("CREATE SCHEMA IF NOT EXISTS cron_jobs",))
         self.assertIn("CREATE OR REPLACE FUNCTION cron_jobs.drop_old_tables(", calls[1].args[0])
         self.assertIn("WHERE schemaname = 'aisuite_schema'", calls[1].args[0])
+        self.assertIn("obj_description(", calls[1].args[0])
+        self.assertIn("created_at AT TIME ZONE ''UTC''", calls[1].args[0])
         self.assertIn("embeddings_cms_regs", calls[1].args[0])
         self.assertEqual(
             calls[2].args,

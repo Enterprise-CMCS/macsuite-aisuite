@@ -154,6 +154,11 @@ export class AisuiteInfrastructureStack extends cdk.Stack {
       value: database.endpointAddress,
     });
 
+    new cdk.CfnOutput(this, "DbInstanceIdentifier", {
+      description: "RAG PostgreSQL instance identifier.",
+      value: database.instance.instanceIdentifier,
+    });
+
     new cdk.CfnOutput(this, "DbSecretArn", {
       description:
         "Secrets Manager ARN holding the RAG database master/admin credentials.",

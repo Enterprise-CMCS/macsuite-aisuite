@@ -12,8 +12,9 @@ RETURNS void
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    tbl      record;
-    ts_value timestamp;
+    tbl         record;
+    tbl_comment text;
+    ts_value    timestamptz;
 BEGIN
     FOR tbl IN
         SELECT tablename
@@ -21,9 +22,26 @@ BEGIN
         WHERE schemaname = 'aisuite_schema'
           AND NOT (tablename = ANY (exclude_tables))
     LOOP
-        -- Peek 1 row's created_at (fast; assumes all rows in a table were created together)
-        EXECUTE format('SELECT created_at FROM aisuite_schema.%I LIMIT 1', tbl.tablename)
+        ts_value := NULL;
+        tbl_comment := obj_description(
+            format('aisuite_schema.%I', tbl.tablename)::regclass,
+            'pg_class'
+        );
+        IF tbl_comment IS NOT NULL THEN
+            BEGIN
+                ts_value := tbl_comment::timestamptz;
+            EXCEPTION WHEN OTHERS THEN
+                ts_value := NULL;
+            END;
+        END IF;
+
+        IF ts_value IS NULL THEN
+            EXECUTE format(
+                'SELECT created_at AT TIME ZONE ''UTC'' FROM aisuite_schema.%I LIMIT 1',
+                tbl.tablename
+            )
             INTO ts_value;
+        END IF;
 
         -- Drop if created 30+ days ago
         IF ts_value IS NOT NULL

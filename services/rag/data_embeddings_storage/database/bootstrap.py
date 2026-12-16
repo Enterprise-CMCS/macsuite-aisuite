@@ -282,8 +282,9 @@ async def ensure_ttl_cleanup(connection, schema: str) -> None:
         LANGUAGE plpgsql
         AS $$
         DECLARE
-            tbl      record;
-            ts_value timestamp;
+            tbl         record;
+            tbl_comment text;
+            ts_value    timestamptz;
         BEGIN
             FOR tbl IN
                 SELECT tablename
@@ -291,11 +292,26 @@ async def ensure_ttl_cleanup(connection, schema: str) -> None:
                 WHERE schemaname = '{validated_schema}'
                   AND NOT (tablename = ANY (exclude_tables))
             LOOP
-                EXECUTE format(
-                    'SELECT created_at FROM {validated_schema}.%I LIMIT 1',
-                    tbl.tablename
-                )
-                INTO ts_value;
+                ts_value := NULL;
+                tbl_comment := obj_description(
+                    format('{validated_schema}.%I', tbl.tablename)::regclass,
+                    'pg_class'
+                );
+                IF tbl_comment IS NOT NULL THEN
+                    BEGIN
+                        ts_value := tbl_comment::timestamptz;
+                    EXCEPTION WHEN OTHERS THEN
+                        ts_value := NULL;
+                    END;
+                END IF;
+
+                IF ts_value IS NULL THEN
+                    EXECUTE format(
+                        'SELECT created_at AT TIME ZONE ''UTC'' FROM {validated_schema}.%I LIMIT 1',
+                        tbl.tablename
+                    )
+                    INTO ts_value;
+                END IF;
 
                 IF ts_value IS NOT NULL
                    AND ts_value <= now() - make_interval(days => retention_days) THEN
