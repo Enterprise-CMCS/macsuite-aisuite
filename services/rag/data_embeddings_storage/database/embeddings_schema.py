@@ -47,6 +47,22 @@ def create_embeddings_table_sql(table_name, embedding_dimension=EMBEDDING_DIMENS
                 """
 
 
+def stamp_table_created_at_sql(table_name):
+    qualified = qualified_embeddings_table(table_name)
+    return f"""
+                DO $$
+                BEGIN
+                    IF obj_description('{qualified}'::regclass, 'pg_class') IS NULL THEN
+                        EXECUTE format(
+                            'COMMENT ON TABLE {qualified} IS %L',
+                            to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')
+                        );
+                    END IF;
+                END;
+                $$
+                """
+
+
 def _index_specs(table_name):
     table = validate_embeddings_table_name(table_name)
     qualified = qualified_embeddings_table(table_name)
