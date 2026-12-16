@@ -1,6 +1,4 @@
--- TTL cleanup: drop tables in aisuite_schema whose created_at is 30+ days old (daily via pg_cron).
--- pg_cron is created by bootstrap.py (cron.database_name = vectordb in CDK).
--- ./scripts/psql-rag.sh --master -f scripts/sql/ttl-drop-old-tables.sql
+-- TTL cleanup: drop tables in aisuite_schema whose created_at is 30+ days old (weekly via pg_cron).
 
 -- 1) Schema for cron job functions
 CREATE SCHEMA IF NOT EXISTS cron_jobs;
@@ -36,12 +34,10 @@ BEGIN
 END;
 $$;
 
--- 3) Daily cron job (07:00 UTC) that calls the cleanup function.
+-- 3) Weekly cron job (Sundays at 00:00 UTC) using the default 30-day retention and exclusions.
 --    Re-running this file updates the same job.
 SELECT cron.schedule(
     'drop-old-tables',
-    '0 7 * * *',
-    $$SELECT cron_jobs.drop_old_tables(
-          30,
-          ARRAY['embeddings_cms_regs', 'emb_42_cfr_part_438', 'emb_mce_checklist_state_user_guide'])$$
+    '@weekly',
+    'SELECT cron_jobs.drop_old_tables()'
 );
