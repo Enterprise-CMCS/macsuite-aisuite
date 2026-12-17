@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.14-alpine
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -6,8 +6,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /app app
+RUN apk upgrade --no-cache \
+    && addgroup -S app \
+    && adduser -S -G app -h /app app
 
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --upgrade pip \
