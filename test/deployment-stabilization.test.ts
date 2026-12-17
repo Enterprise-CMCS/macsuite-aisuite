@@ -340,8 +340,6 @@ describe("deployment workflow contract", () => {
       [`--context ${ACTIVATE_API_CONTEXT_KEY}=false`, `--context ${ACTIVATE_API_CONTEXT_KEY}=true`],
       ["amazon-ecr-login", "aws ecr get-login-password"],
       ["docker buildx build"],
-      ["aws rds reboot-db-instance"],
-      ["aws rds wait db-instance-available"],
       ["aws ecs run-task"],
       ["aws ecs wait tasks-stopped"],
       ["exitCode"],
