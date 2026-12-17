@@ -19,14 +19,6 @@ from data_embeddings_storage.database.table_objects import (
 
 APP_ROLE = "aisuite_app"
 APP_ROTATION_ROLES = (APP_ROLE, "aisuite_app_clone")
-TTL_JOB_NAME = "drop-old-tables"
-TTL_SCHEDULE = "@weekly"
-TTL_RETENTION_DAYS = 30
-TTL_EXCLUDED_TABLES = (
-    "embeddings_cms_regs",
-    "emb_42_cfr_part_438",
-    "emb_mce_checklist_state_user_guide",
-)
 
 
 def required_environment(name: str) -> str:
@@ -268,71 +260,6 @@ async def migrate_public_embeddings_tables(connection, schema: str) -> None:
         )
 
 
-async def ensure_ttl_cleanup(connection, schema: str) -> None:
-    validated_schema = validate_app_schema(schema)
-    excluded_sql = ", ".join(f"'{name}'" for name in TTL_EXCLUDED_TABLES)
-    await connection.execute("CREATE SCHEMA IF NOT EXISTS cron_jobs")
-    await connection.execute(
-        f"""
-        CREATE OR REPLACE FUNCTION cron_jobs.drop_old_tables(
-            retention_days integer DEFAULT {TTL_RETENTION_DAYS},
-            exclude_tables text[] DEFAULT ARRAY[{excluded_sql}]
-        )
-        RETURNS void
-        LANGUAGE plpgsql
-        AS $$
-        DECLARE
-            tbl         record;
-            tbl_comment text;
-            ts_value    timestamptz;
-        BEGIN
-            FOR tbl IN
-                SELECT tablename
-                FROM pg_tables
-                WHERE schemaname = '{validated_schema}'
-                  AND NOT (tablename = ANY (exclude_tables))
-            LOOP
-                ts_value := NULL;
-                tbl_comment := obj_description(
-                    format('{validated_schema}.%I', tbl.tablename)::regclass,
-                    'pg_class'
-                );
-                IF tbl_comment IS NOT NULL THEN
-                    BEGIN
-                        ts_value := tbl_comment::timestamptz;
-                    EXCEPTION WHEN OTHERS THEN
-                        ts_value := NULL;
-                    END;
-                END IF;
-
-                IF ts_value IS NULL THEN
-                    EXECUTE format(
-                        'SELECT created_at AT TIME ZONE ''UTC'' FROM {validated_schema}.%I LIMIT 1',
-                        tbl.tablename
-                    )
-                    INTO ts_value;
-                END IF;
-
-                IF ts_value IS NOT NULL
-                   AND ts_value <= now() - make_interval(days => retention_days) THEN
-                    EXECUTE format(
-                        'DROP TABLE IF EXISTS {validated_schema}.%I',
-                        tbl.tablename
-                    );
-                END IF;
-            END LOOP;
-        END;
-        $$
-        """.strip()
-    )
-    await connection.execute(
-        "SELECT cron.schedule($1::text, $2::text, $3::text)",
-        TTL_JOB_NAME,
-        TTL_SCHEDULE,
-        "SELECT cron_jobs.drop_old_tables()",
-    )
-
-
 async def bootstrap_database() -> None:
     database = required_environment("PGDATABASE")
     app_password = required_environment("APP_PASSWORD")
@@ -354,7 +281,6 @@ async def bootstrap_database() -> None:
             )
             await connection.execute("CREATE EXTENSION IF NOT EXISTS vector")
             await connection.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-            await connection.execute("CREATE EXTENSION IF NOT EXISTS pg_cron")
 
             await ensure_app_role(connection, app_password)
             await ensure_app_owner_role(connection)
@@ -382,8 +308,6 @@ async def bootstrap_database() -> None:
                     role_name,
                     schema,
                 )
-
-            await ensure_ttl_cleanup(connection, schema)
     finally:
         await connection.close()
 

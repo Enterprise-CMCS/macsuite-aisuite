@@ -5,7 +5,6 @@ from data_embeddings_storage.database.embeddings_schema import (
     create_embeddings_table_sql,
     embeddings_index_statements,
     expected_index_names,
-    stamp_table_created_at_sql,
     validate_app_schema,
 )
 
@@ -16,13 +15,6 @@ async def ensure_table(connection, table_name):
     await connection.execute(
         create_embeddings_table_sql(table_name, EMBEDDING_DIMENSION),
     )
-    try:
-        await connection.execute(stamp_table_created_at_sql(table_name))
-    except Exception as exc:
-        if getattr(exc, "sqlstate", "") != INSUFFICIENT_PRIVILEGE:
-            raise
-        return False
-    return True
 
 
 async def ensure_owner(connection, table_name, owner_role=APP_OWNER_ROLE):

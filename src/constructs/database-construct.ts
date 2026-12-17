@@ -75,10 +75,6 @@ export class DatabaseConstruct extends Construct {
       ),
       maxAllocatedStorage: 500,
       multiAz: name === "prod",
-            parameters: {
-        shared_preload_libraries: "pg_stat_statements,pg_tle,pg_cron",
-        "cron.database_name": DATABASE_NAME,
-      },
       port: POSTGRES_PORT,
       publiclyAccessible: false,
       removalPolicy: protectedEnvironment

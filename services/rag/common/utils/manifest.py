@@ -11,7 +11,6 @@ SUPPORTED_DOCUMENT_EXTENSIONS = (".pdf", ".docx")
 
 MANIFEST_PREFIX = "manifests/"
 RESULTS_PREFIX = "manifest-results/"
-CHECKPOINT_VERSION = 2
 
 
 REQUEST_KEY_PATTERN = r"^[A-Za-z0-9_-]{1,80}$"
@@ -41,8 +40,8 @@ def results_object_key(request_key: str) -> str:
     return f"{_prefix('results_prefix', RESULTS_PREFIX)}{request_key}/results.json"
 
 
-def review_item_prefix(request_key: str, version: int = CHECKPOINT_VERSION) -> str:
-    return f"{_prefix('results_prefix', RESULTS_PREFIX)}{request_key}/items/v{version}/"
+def review_item_prefix(request_key: str) -> str:
+    return f"{_prefix('results_prefix', RESULTS_PREFIX)}{request_key}/items/"
 
 
 def manifest_embeddings_table_name(request_key: str, state: str) -> str:
