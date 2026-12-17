@@ -76,7 +76,7 @@ function synthesize(
   );
   const reviewContainer = reviewTaskDefinition.addContainer("Review", {
     containerName: REVIEW_CONTAINER_NAME,
-    image: ecs.ContainerImage.fromRegistry("python:3.12-slim"),
+    image: ecs.ContainerImage.fromRegistry("python:3.14-alpine"),
   });
   const inlineFunction = (id: string): lambda.Function =>
     new lambda.Function(stack, id, {
