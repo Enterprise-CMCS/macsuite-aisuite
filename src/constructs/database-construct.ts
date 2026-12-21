@@ -75,6 +75,12 @@ export class DatabaseConstruct extends Construct {
       ),
       maxAllocatedStorage: 500,
       multiAz: name === "prod",
+      // pg_cron runs the embeddings table TTL. These are static parameters: the
+      // deploy workflow reboots the instance when pg_cron is not loaded yet.
+      parameters: {
+        "cron.database_name": DATABASE_NAME,
+        shared_preload_libraries: "pg_stat_statements,pg_cron",
+      },
       port: POSTGRES_PORT,
       publiclyAccessible: false,
       removalPolicy: protectedEnvironment
