@@ -353,8 +353,10 @@ async def bootstrap_database() -> None:
                 )
 
         # pg_cron loads only when RDS starts, so the job is installed by the first bootstrap after a reboot.
-        if "pg_cron" not in await connection.fetchval("SELECT current_setting('shared_preload_libraries')"):
-            print("pg_cron is not loaded: reboot RDS to enable the embeddings table cleanup.")
+        if "pg_cron" not in await connection.fetchval(
+            "SELECT current_setting('shared_preload_libraries')"
+        ) or await connection.fetchval("SELECT current_setting('cron.database_name', true)") != database:
+            print("pg_cron is not loaded for this database: reboot RDS to enable the embeddings table cleanup.")
             return
         protected_tables = [
             *embeddings_tables_to_bootstrap(),
