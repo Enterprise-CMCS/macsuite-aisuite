@@ -120,7 +120,6 @@ jobs:
 
           {
             echo "API_REPOSITORY_URI=$(output_value ApiEcrRepositoryUri)"
-            echo "DB_ENDPOINT=$(output_value DbEndpoint)"
             echo "BOOTSTRAP_CLUSTER_NAME=$(output_value BootstrapClusterName)"
             echo "BOOTSTRAP_TASK_DEFINITION_ARN=$(output_value BootstrapTaskDefinitionArn)"
             echo "BOOTSTRAP_SECURITY_GROUP_ID=$(output_value BootstrapSecurityGroupId)"
@@ -168,86 +167,57 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Bootstrap exits 75 when pg_cron is not loaded. Only then is RDS rebooted, so other
-          # pending parameter changes never cause a reboot.
-          reboot_rds() {
-            # The endpoint hostname starts with the instance identifier.
-            local db_instance_id="${DB_ENDPOINT%%.*}" status
-            for _ in $(seq 1 60); do
-              status="$(aws rds describe-db-instances \
-                --db-instance-identifier "${db_instance_id}" \
-                --query 'DBInstances[0].[DBInstanceStatus,DBParameterGroups[0].ParameterApplyStatus]' \
-                --output text | tr '\t' ' ')"
-              echo "RDS status: ${status}"
-              case "${status}" in
-                "available in-sync"|"backing-up in-sync"|"storage-optimization in-sync") return 0 ;;
-                "available pending-reboot")
-                  aws rds reboot-db-instance --db-instance-identifier "${db_instance_id}" >/dev/null ;;
-              esac
-              sleep 15
-            done
-            echo "RDS parameters were not in sync after 15 minutes." >&2
-            return 1
-          }
+          RUN_TASK_RESPONSE="$(aws ecs run-task \
+            --cluster "${BOOTSTRAP_CLUSTER_NAME}" \
+            --task-definition "${BOOTSTRAP_TASK_DEFINITION_ARN}" \
+            --launch-type FARGATE \
+            --network-configuration "awsvpcConfiguration={subnets=[${BOOTSTRAP_SUBNET_IDS}],securityGroups=[${BOOTSTRAP_SECURITY_GROUP_ID}],assignPublicIp=DISABLED}" \
+            --output json)"
 
-          for attempt in 1 2; do
-            RUN_TASK_RESPONSE="$(aws ecs run-task \
-              --cluster "${BOOTSTRAP_CLUSTER_NAME}" \
-              --task-definition "${BOOTSTRAP_TASK_DEFINITION_ARN}" \
-              --launch-type FARGATE \
-              --network-configuration "awsvpcConfiguration={subnets=[${BOOTSTRAP_SUBNET_IDS}],securityGroups=[${BOOTSTRAP_SECURITY_GROUP_ID}],assignPublicIp=DISABLED}" \
-              --output json)"
+          if ! jq -e \
+            '(.failures | length) == 0 and (.tasks | length) == 1' \
+            <<<"${RUN_TASK_RESPONSE}" >/dev/null; then
+            jq -r \
+              '.failures[]? | "bootstrap launch failure arn=\(.arn // "unknown") reason=\(.reason // "unknown") detail=\(.detail // "none")"' \
+              <<<"${RUN_TASK_RESPONSE}" >&2
+            exit 1
+          fi
 
-            if ! jq -e \
-              '(.failures | length) == 0 and (.tasks | length) == 1' \
-              <<<"${RUN_TASK_RESPONSE}" >/dev/null; then
-              jq -r \
-                '.failures[]? | "bootstrap launch failure arn=\(.arn // "unknown") reason=\(.reason // "unknown") detail=\(.detail // "none")"' \
-                <<<"${RUN_TASK_RESPONSE}" >&2
-              exit 1
-            fi
+          TASK_ARN="$(jq -er '.tasks[0].taskArn' <<<"${RUN_TASK_RESPONSE}")"
+          echo "bootstrap task=${TASK_ARN}"
+          aws ecs wait tasks-stopped \
+            --cluster "${BOOTSTRAP_CLUSTER_NAME}" \
+            --tasks "${TASK_ARN}"
 
-            TASK_ARN="$(jq -er '.tasks[0].taskArn' <<<"${RUN_TASK_RESPONSE}")"
-            echo "bootstrap task=${TASK_ARN}"
-            aws ecs wait tasks-stopped \
-              --cluster "${BOOTSTRAP_CLUSTER_NAME}" \
-              --tasks "${TASK_ARN}"
+          TASK_DESCRIPTION="$(aws ecs describe-tasks \
+            --cluster "${BOOTSTRAP_CLUSTER_NAME}" \
+            --tasks "${TASK_ARN}" \
+            --output json)"
+          TASK_STATUS="$(jq -er '.tasks[0].lastStatus' <<<"${TASK_DESCRIPTION}")"
+          STOP_CODE="$(jq -r '.tasks[0].stopCode // "none"' <<<"${TASK_DESCRIPTION}")"
+          STOPPED_REASON="$(jq -r '.tasks[0].stoppedReason // "none"' <<<"${TASK_DESCRIPTION}")"
+          CONTAINER_REASON="$(jq -r '.tasks[0].containers[0].reason // "none"' <<<"${TASK_DESCRIPTION}")"
+          EXIT_CODE="$(jq -r '.tasks[0].containers[0].exitCode // empty' <<<"${TASK_DESCRIPTION}")"
 
-            TASK_DESCRIPTION="$(aws ecs describe-tasks \
-              --cluster "${BOOTSTRAP_CLUSTER_NAME}" \
-              --tasks "${TASK_ARN}" \
-              --output json)"
-            TASK_STATUS="$(jq -er '.tasks[0].lastStatus' <<<"${TASK_DESCRIPTION}")"
-            STOP_CODE="$(jq -r '.tasks[0].stopCode // "none"' <<<"${TASK_DESCRIPTION}")"
-            STOPPED_REASON="$(jq -r '.tasks[0].stoppedReason // "none"' <<<"${TASK_DESCRIPTION}")"
-            CONTAINER_REASON="$(jq -r '.tasks[0].containers[0].reason // "none"' <<<"${TASK_DESCRIPTION}")"
-            EXIT_CODE="$(jq -r '.tasks[0].containers[0].exitCode // empty' <<<"${TASK_DESCRIPTION}")"
-
-            echo "bootstrap status=${TASK_STATUS} stopCode=${STOP_CODE}"
-            echo "bootstrap stoppedReason=${STOPPED_REASON}"
-            echo "bootstrap containerReason=${CONTAINER_REASON}"
-            echo "bootstrap logs=/ecs/aisuite-${DEPLOYMENT_ENV}-rag-db-bootstrap"
-            if test "${EXIT_CODE}" = "75" && test "${attempt}" = "1"; then
-              reboot_rds
-              continue
-            fi
-            if test "${EXIT_CODE}" != "0"; then
-              echo "bootstrap exitCode=${EXIT_CODE:-missing}" >&2
-              TASK_ID="${TASK_ARN##*/}"
-              LOG_GROUP="/ecs/aisuite-${DEPLOYMENT_ENV}-rag-db-bootstrap"
-              LOG_STREAM="bootstrap/Container/${TASK_ID}"
-              echo "bootstrap recent logs (stream=${LOG_STREAM}):" >&2
-              aws logs get-log-events \
-                --log-group-name "${LOG_GROUP}" \
-                --log-stream-name "${LOG_STREAM}" \
-                --limit 50 \
-                --query 'events[].message' \
-                --output text >&2 || true
-              exit 1
-            fi
-            echo "bootstrap exitCode=${EXIT_CODE}"
-            break
-          done
+          echo "bootstrap status=${TASK_STATUS} stopCode=${STOP_CODE}"
+          echo "bootstrap stoppedReason=${STOPPED_REASON}"
+          echo "bootstrap containerReason=${CONTAINER_REASON}"
+          echo "bootstrap logs=/ecs/aisuite-${DEPLOYMENT_ENV}-rag-db-bootstrap"
+          if test "${EXIT_CODE}" != "0"; then
+            echo "bootstrap exitCode=${EXIT_CODE:-missing}" >&2
+            TASK_ID="${TASK_ARN##*/}"
+            LOG_GROUP="/ecs/aisuite-${DEPLOYMENT_ENV}-rag-db-bootstrap"
+            LOG_STREAM="bootstrap/Container/${TASK_ID}"
+            echo "bootstrap recent logs (stream=${LOG_STREAM}):" >&2
+            aws logs get-log-events \
+              --log-group-name "${LOG_GROUP}" \
+              --log-stream-name "${LOG_STREAM}" \
+              --limit 50 \
+              --query 'events[].message' \
+              --output text >&2 || true
+            exit 1
+          fi
+          echo "bootstrap exitCode=${EXIT_CODE}"
 
       - name: Deploy activation phase (desired count 1)
         #if: env.DEPLOYMENT_ENV == 'dev'

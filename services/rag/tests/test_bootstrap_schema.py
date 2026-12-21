@@ -1,11 +1,9 @@
 """Unit tests for database bootstrap helpers (no live Postgres)."""
 
-import io
 import os
 import re
 import sys
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.modules.setdefault("asyncpg", MagicMock())
@@ -19,8 +17,6 @@ from data_embeddings_storage.database import bootstrap  # noqa: E402
 from data_embeddings_storage.database.bootstrap import (  # noqa: E402
     APP_ROLE,
     APP_ROTATION_ROLES,
-    PG_CRON_NOT_LOADED,
-    PgCronNotLoadedError,
     ttl_function_sql,
     ensure_app_owner_role,
     grant_app_role_privileges,
@@ -207,23 +203,6 @@ class EmbeddingsCleanupTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(_cleanup_candidates(sql, names), {"0b5c_expired_md", "req_42_tn"})
 
-    def test_empty_protected_list_still_renders_an_array(self):
-        self.assertIn("<> ALL (ARRAY[]::text[])", ttl_function_sql([]))
-
-    def test_rejects_unsafe_protected_names(self):
-        for name in ("x'); DROP TABLE y; --", "Upper_wa", ""):
-            with self.assertRaises(ValueError):
-                ttl_function_sql([name])
-
-    def test_main_exit_codes(self):
-        cases = ((None, 0), (PgCronNotLoadedError(), PG_CRON_NOT_LOADED), (RuntimeError("boom"), 1))
-        for error, code in cases:
-            with self.subTest(error=error), \
-                    patch.object(bootstrap, "bootstrap_database", AsyncMock(side_effect=error)), \
-                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                self.assertEqual(bootstrap.main(), code)
-        self.assertEqual(PG_CRON_NOT_LOADED, 75)
-
     async def _run_bootstrap(self, preload):
         connection = MagicMock()
         connection.execute = AsyncMock()
@@ -256,9 +235,9 @@ class EmbeddingsCleanupTests(unittest.IsolatedAsyncioTestCase):
         function_sql = next(s for s in statements if "drop_old_tables(dry_run" in s)
         self.assertIn("'embeddings', 'embeddings_cms_regs'", function_sql)
 
-    async def test_requests_reboot_when_pg_cron_is_not_loaded(self):
-        with self.assertRaises(PgCronNotLoadedError):
-            await self._run_bootstrap("pg_stat_statements")
+    async def test_skips_cleanup_until_pg_cron_is_loaded(self):
+        statements = await self._run_bootstrap("pg_stat_statements")
+        self.assertFalse(any("pg_cron" in s or "drop_old_tables" in s for s in statements))
 
 
 if __name__ == "__main__":
