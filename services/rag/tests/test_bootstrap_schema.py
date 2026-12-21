@@ -203,11 +203,13 @@ class EmbeddingsCleanupTests(unittest.IsolatedAsyncioTestCase):
         }
         self.assertEqual(_cleanup_candidates(sql, names), {"0b5c_expired_md", "req_42_tn"})
 
-    async def _run_bootstrap(self, preload):
+    async def _run_bootstrap(self, preload, cron_database="vectordb"):
         connection = MagicMock()
         connection.execute = AsyncMock()
         connection.close = AsyncMock()
-        connection.fetchval = AsyncMock(return_value=preload)
+        connection.fetchval = AsyncMock(
+            side_effect=lambda query, *args: cron_database if "cron.database_name" in query else preload
+        )
         helpers = {
             name: AsyncMock()
             for name in (
@@ -235,9 +237,11 @@ class EmbeddingsCleanupTests(unittest.IsolatedAsyncioTestCase):
         function_sql = next(s for s in statements if "drop_old_tables(dry_run" in s)
         self.assertIn("'embeddings', 'embeddings_cms_regs'", function_sql)
 
-    async def test_skips_cleanup_until_pg_cron_is_loaded(self):
-        statements = await self._run_bootstrap("pg_stat_statements")
-        self.assertFalse(any("pg_cron" in s or "drop_old_tables" in s for s in statements))
+    async def test_skips_cleanup_until_pg_cron_is_loaded_for_this_database(self):
+        for preload, cron_database in (("pg_stat_statements", None), ("pg_stat_statements,pg_cron", "postgres")):
+            with self.subTest(preload=preload, cron_database=cron_database):
+                statements = await self._run_bootstrap(preload, cron_database)
+                self.assertFalse(any("pg_cron" in s or "drop_old_tables" in s for s in statements))
 
 
 if __name__ == "__main__":
