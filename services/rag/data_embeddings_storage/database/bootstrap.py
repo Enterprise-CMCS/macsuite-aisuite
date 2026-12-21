@@ -23,8 +23,6 @@ APP_ROTATION_ROLES = (APP_ROLE, "aisuite_app_clone")
 # Drops per-request tables, named <requestKey>_<state>, 30 days after their first row.
 # Tables that start with "emb" or are named in the properties file are never dropped.
 # The job runs as APP_ROLE, never as the master user: app roles control these tables and can attach code to them.
-# Exit code that tells the deploy workflow to reboot RDS and run bootstrap again.
-PG_CRON_NOT_LOADED = 75
 
 
 def ttl_function_sql(protected_tables: list[str]) -> str:
@@ -64,10 +62,6 @@ BEGIN
 END;
 $$
 """
-
-
-class PgCronNotLoadedError(RuntimeError):
-    pass
 
 
 def required_environment(name: str) -> str:
@@ -358,8 +352,10 @@ async def bootstrap_database() -> None:
                     schema,
                 )
 
+        # pg_cron loads only when RDS starts, so the job is installed by the first bootstrap after a reboot.
         if "pg_cron" not in await connection.fetchval("SELECT current_setting('shared_preload_libraries')"):
-            raise PgCronNotLoadedError
+            print("pg_cron is not loaded: reboot RDS to enable the embeddings table cleanup.")
+            return
         protected_tables = [
             *embeddings_tables_to_bootstrap(),
             Helper.get_embeddings_table_name(),
@@ -383,9 +379,6 @@ async def bootstrap_database() -> None:
 def main() -> int:
     try:
         asyncio.run(bootstrap_database())
-    except PgCronNotLoadedError:
-        print("pg_cron is not loaded: RDS needs a reboot.", file=sys.stderr)
-        return PG_CRON_NOT_LOADED
     except Exception:
         print("Database bootstrap failed.", file=sys.stderr)
         traceback.print_exc()
