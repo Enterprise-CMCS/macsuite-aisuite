@@ -38,20 +38,27 @@ DECLARE
     name    text;
     created timestamptz;
 BEGIN
+    -- Bootstrap alters every table it lists, so never drop one while it runs.
+    IF NOT pg_try_advisory_xact_lock(hashtext('aisuite-database-bootstrap')) THEN
+        RAISE WARNING 'embeddings TTL skipped: database bootstrap is running';
+        RETURN;
+    END IF;
     FOR name IN
         SELECT tablename FROM pg_tables
         WHERE schemaname = '{APP_SCHEMA}'
           AND tablename ~ '^[a-z0-9][a-z0-9_]*_[a-z]{{2}}$'
           AND tablename !~ '^emb'
           AND tablename <> ALL (ARRAY[{protected}]::text[])
-          AND EXISTS (
-              SELECT 1 FROM pg_attribute
-              WHERE attrelid = to_regclass(format('%I.%I', schemaname, tablename))
-                AND attname = 'created_at' AND atttypid = 'timestamp'::regtype
-          )
     LOOP
         -- One bad or locked table must not stop the others.
         BEGIN
+            -- Lock before checking, so the table cannot be swapped before it is read.
+            EXECUTE format('LOCK TABLE {APP_SCHEMA}.%I IN ACCESS SHARE MODE', name);
+            CONTINUE WHEN NOT EXISTS (
+                SELECT 1 FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
+                WHERE c.oid = to_regclass(format('{APP_SCHEMA}.%I', name)) AND c.relkind = 'r'
+                  AND a.attname = 'created_at' AND a.atttypid = 'timestamp'::regtype
+            );
             EXECUTE format('SELECT created_at FROM {APP_SCHEMA}.%I LIMIT 1', name) INTO created;
             IF created < now() - interval '30 days' THEN
                 IF NOT dry_run THEN
