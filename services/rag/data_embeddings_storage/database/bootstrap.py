@@ -22,9 +22,7 @@ APP_ROTATION_ROLES = (APP_ROLE, "aisuite_app_clone")
 
 # Drops per-request tables, named <requestKey>_<state>, 30 days after their first row.
 # Tables that start with "emb" or are named in the properties file are never dropped.
-# The job runs as the master user, so app roles must not be able to run code in it: the function has
-# its own schema, row security policies are off, and created_at must be a plain timestamp.
-TTL_SCHEMA = "cron_jobs"
+# The job runs as APP_ROLE, never as the master user: app roles control these tables and can attach code to them.
 # Exit code that tells the deploy workflow to reboot RDS and run bootstrap again.
 PG_CRON_NOT_LOADED = 75
 
@@ -32,8 +30,8 @@ PG_CRON_NOT_LOADED = 75
 def ttl_function_sql(protected_tables: list[str]) -> str:
     protected = ", ".join(f"'{Helper.validate_embeddings_table_name(name)}'" for name in protected_tables)
     return f"""
-CREATE OR REPLACE FUNCTION {TTL_SCHEMA}.drop_old_tables(dry_run boolean DEFAULT false)
-RETURNS SETOF text LANGUAGE plpgsql SET lock_timeout = '5s' SET row_security = off AS $$
+CREATE OR REPLACE FUNCTION {APP_SCHEMA}.drop_old_tables(dry_run boolean DEFAULT false)
+RETURNS SETOF text LANGUAGE plpgsql SET lock_timeout = '5s' AS $$
 DECLARE
     name    text;
     created timestamptz;
@@ -52,13 +50,6 @@ BEGIN
     LOOP
         -- One bad or locked table must not stop the others.
         BEGIN
-            -- Lock before checking, so the table cannot be swapped before it is read.
-            EXECUTE format('LOCK TABLE {APP_SCHEMA}.%I IN ACCESS SHARE MODE', name);
-            CONTINUE WHEN NOT EXISTS (
-                SELECT 1 FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
-                WHERE c.oid = to_regclass(format('{APP_SCHEMA}.%I', name)) AND c.relkind = 'r'
-                  AND a.attname = 'created_at' AND a.atttypid = 'timestamp'::regtype
-            );
             EXECUTE format('SELECT created_at FROM {APP_SCHEMA}.%I LIMIT 1', name) INTO created;
             IF created < now() - interval '30 days' THEN
                 IF NOT dry_run THEN
@@ -369,15 +360,21 @@ async def bootstrap_database() -> None:
 
         if "pg_cron" not in await connection.fetchval("SELECT current_setting('shared_preload_libraries')"):
             raise PgCronNotLoadedError
-        protected_tables = [*embeddings_tables_to_bootstrap(), Helper.get_common_embeddings_table_name()]
+        protected_tables = [
+            *embeddings_tables_to_bootstrap(),
+            Helper.get_embeddings_table_name(),
+            Helper.get_common_embeddings_table_name(),
+        ]
         # Separate transaction: a TTL failure must not roll back roles and grants.
         async with connection.transaction():
             await connection.execute("CREATE EXTENSION IF NOT EXISTS pg_cron")
-            await connection.execute(f"CREATE SCHEMA IF NOT EXISTS {TTL_SCHEMA}")
             await connection.execute(ttl_function_sql([name for name in protected_tables if name]))
+            # pg_cron runs a job as the role that scheduled it.
+            await connection.execute(f"GRANT USAGE ON SCHEMA cron TO {APP_ROLE}")
+            await connection.execute(f"SET LOCAL ROLE {APP_ROLE}")
             await connection.execute(
                 "SELECT cron.schedule('drop-old-tables', '@weekly', "
-                f"'SELECT {TTL_SCHEMA}.drop_old_tables()')"
+                f"'SELECT {APP_SCHEMA}.drop_old_tables()')"
             )
     finally:
         await connection.close()
