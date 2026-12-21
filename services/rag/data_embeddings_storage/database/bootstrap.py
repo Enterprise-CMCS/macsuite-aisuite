@@ -20,6 +20,38 @@ from data_embeddings_storage.database.table_objects import (
 APP_ROLE = "aisuite_app"
 APP_ROTATION_ROLES = (APP_ROLE, "aisuite_app_clone")
 
+# Drops per-request tables, named <requestKey>_<state>, 30 days after their first row.
+# Reference and contract tables start with "emb" and are never dropped.
+TTL_FUNCTION_SQL = f"""
+CREATE OR REPLACE FUNCTION {APP_SCHEMA}.drop_old_tables(dry_run boolean DEFAULT false)
+RETURNS SETOF text LANGUAGE plpgsql SET lock_timeout = '5s' AS $$
+DECLARE
+    name    text;
+    created timestamptz;
+BEGIN
+    FOR name IN
+        SELECT tablename FROM pg_tables
+        WHERE schemaname = '{APP_SCHEMA}'
+          AND tablename ~ '^[a-z0-9][a-z0-9_]*_[a-z]{{2}}$'
+          AND tablename !~ '^emb'
+    LOOP
+        -- One bad or locked table must not stop the others.
+        BEGIN
+            EXECUTE format('SELECT created_at FROM {APP_SCHEMA}.%I LIMIT 1', name) INTO created;
+            IF created < now() - interval '30 days' THEN
+                IF NOT dry_run THEN
+                    EXECUTE format('DROP TABLE {APP_SCHEMA}.%I', name);
+                END IF;
+                RETURN NEXT name;
+            END IF;
+        EXCEPTION WHEN OTHERS THEN
+            RAISE WARNING 'embeddings TTL skipped %: %', name, SQLERRM;
+        END;
+    END LOOP;
+END;
+$$
+"""
+
 
 def required_environment(name: str) -> str:
     value = os.environ.get(name)
@@ -308,6 +340,15 @@ async def bootstrap_database() -> None:
                     role_name,
                     schema,
                 )
+
+        # Separate transaction: a TTL failure must not roll back roles and grants.
+        async with connection.transaction():
+            await connection.execute("CREATE EXTENSION IF NOT EXISTS pg_cron")
+            await connection.execute(TTL_FUNCTION_SQL)
+            await connection.execute(
+                "SELECT cron.schedule('drop-old-tables', '@weekly', "
+                f"'SELECT {APP_SCHEMA}.drop_old_tables()')"
+            )
     finally:
         await connection.close()
 

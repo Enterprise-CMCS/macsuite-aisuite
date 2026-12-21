@@ -120,6 +120,7 @@ jobs:
 
           {
             echo "API_REPOSITORY_URI=$(output_value ApiEcrRepositoryUri)"
+            echo "DB_ENDPOINT=$(output_value DbEndpoint)"
             echo "BOOTSTRAP_CLUSTER_NAME=$(output_value BootstrapClusterName)"
             echo "BOOTSTRAP_TASK_DEFINITION_ARN=$(output_value BootstrapTaskDefinitionArn)"
             echo "BOOTSTRAP_SECURITY_GROUP_ID=$(output_value BootstrapSecurityGroupId)"
@@ -161,6 +162,29 @@ jobs:
           docker buildx imagetools inspect "${IMAGE}" \
             --format '{{json .Image}}' \
             | jq -e '.os == "linux" and .architecture == "amd64"'
+
+      - name: Reboot RDS if static parameters are pending
+        run: |
+          set -euo pipefail
+
+          # The endpoint hostname starts with the instance identifier.
+          DB_INSTANCE_ID="${DB_ENDPOINT%%.*}"
+          # "applying" comes first, so wait for a settled status before deciding.
+          for _ in $(seq 1 60); do
+            status="$(aws rds describe-db-instances \
+              --db-instance-identifier "${DB_INSTANCE_ID}" \
+              --query 'DBInstances[0].[DBInstanceStatus,DBParameterGroups[0].ParameterApplyStatus]' \
+              --output text | tr '\t' ' ')"
+            echo "RDS status: ${status}"
+            case "${status}" in
+              "available in-sync") exit 0 ;;
+              "available pending-reboot")
+                aws rds reboot-db-instance --db-instance-identifier "${DB_INSTANCE_ID}" >/dev/null ;;
+            esac
+            sleep 15
+          done
+          echo "RDS parameters were not in sync after 15 minutes." >&2
+          exit 1
 
       - name: Run database bootstrap task
         #if: env.DEPLOYMENT_ENV == 'dev'
