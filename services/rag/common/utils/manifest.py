@@ -69,9 +69,14 @@ def manifest_embeddings_table_name(request_key: str, state: str) -> str:
 
 class LegalRequirement(BaseModel):
     id: str = Field(min_length=1, description="Requirement record identifier")
-    itemNo: str = Field(min_length=1, description="Requirement item number")
-    legalCite: str = Field(min_length=1, description="Federal legal citation")
+    itemNo: str = Field(default="", description="Requirement item number (optional; may be empty)")
+    legalCite: str = Field(default="", description="Federal legal citation (optional; may be empty)")
     requirement: str = Field(min_length=1, description="Requirement text to review")
+
+    @field_validator("itemNo", "legalCite", mode="before")
+    @classmethod
+    def _none_to_empty(cls, value):
+        return "" if value is None else value
 
 
 class DocumentLocation(BaseModel):
