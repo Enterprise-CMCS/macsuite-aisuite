@@ -1,9 +1,10 @@
 """Unit tests for database bootstrap helpers (no live Postgres)."""
 
 import os
+import re
 import sys
 import unittest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.modules.setdefault("asyncpg", MagicMock())
 sys.modules.setdefault("structlog", MagicMock())
@@ -12,9 +13,11 @@ RAG_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if RAG_ROOT not in sys.path:
     sys.path.insert(0, RAG_ROOT)
 
+from data_embeddings_storage.database import bootstrap  # noqa: E402
 from data_embeddings_storage.database.bootstrap import (  # noqa: E402
     APP_ROLE,
     APP_ROTATION_ROLES,
+    ttl_function_sql,
     ensure_app_owner_role,
     grant_app_role_privileges,
     migrate_public_embeddings_tables,
@@ -176,6 +179,69 @@ class BootstrapHelpersTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(connection.execute.await_count, 5)
         self.assertEqual(APP_OWNER_ROLE, "aisuite_app_owner")
+
+
+
+def _cleanup_candidates(sql, names):
+    """Applies the cleanup's table-name filters, as written in its SQL, to names."""
+    pattern = re.search(r"tablename ~ '([^']+)'", sql).group(1).replace("{{", "{").replace("}}", "}")
+    skips_emb = "tablename !~ '^emb'" in sql
+    protected = set(re.findall(r"'([a-z0-9_]+)'", re.search(r"ARRAY\[(.*?)\]", sql).group(1)))
+    return {
+        name for name in names
+        if re.fullmatch(pattern, name) and not (skips_emb and name.startswith("emb")) and name not in protected
+    }
+
+
+class EmbeddingsCleanupTests(unittest.IsolatedAsyncioTestCase):
+    def test_only_unprotected_request_tables_are_candidates(self):
+        sql = ttl_function_sql(["reference_wa", "embeddings_cms_regs"])
+        names = {
+            "0b5c_expired_md", "req_42_tn",
+            "embeddings_cms_regs", "embeddings_contract_wa", "emb_42_cfr_part_438", "reference_wa",
+            "embeddings", "notes", "req_42_tenn",
+        }
+        self.assertEqual(_cleanup_candidates(sql, names), {"0b5c_expired_md", "req_42_tn"})
+
+    async def _run_bootstrap(self, preload, cron_database="vectordb"):
+        connection = MagicMock()
+        connection.execute = AsyncMock()
+        connection.close = AsyncMock()
+        connection.fetchval = AsyncMock(
+            side_effect=lambda query, *args: cron_database if "cron.database_name" in query else preload
+        )
+        helpers = {
+            name: AsyncMock()
+            for name in (
+                "ensure_app_role", "ensure_app_owner_role", "_execute_format",
+                "migrate_public_embeddings_tables", "reassign_schema_objects",
+                "grant_app_role_privileges", "role_exists",
+            )
+        }
+        env = {"PGDATABASE": "vectordb", "PGHOST": "h", "PGPASSWORD": "p", "PGPORT": "5432",
+               "PGUSER": "master", "APP_PASSWORD": "a"}
+        with patch.dict(os.environ, env), \
+                patch.object(bootstrap.asyncpg, "connect", AsyncMock(return_value=connection)), \
+                patch.multiple(bootstrap, **helpers, embeddings_tables_to_bootstrap=MagicMock(return_value=[])), \
+                patch.object(bootstrap.Helper, "get_embeddings_table_name", MagicMock(return_value="embeddings")), \
+                patch.object(bootstrap.Helper, "get_common_embeddings_table_name",
+                             MagicMock(return_value="embeddings_cms_regs")):
+            await bootstrap.bootstrap_database()
+        return [call.args[0] for call in connection.execute.await_args_list]
+
+    async def test_schedules_cleanup_as_app_role(self):
+        statements = await self._run_bootstrap("pg_stat_statements,pg_cron")
+        schedule = next(i for i, s in enumerate(statements) if "cron.schedule" in s)
+        self.assertEqual(statements[schedule - 1], f"SET LOCAL ROLE {APP_ROLE}")
+        self.assertIn("'drop-old-tables', '@weekly'", statements[schedule])
+        function_sql = next(s for s in statements if "drop_old_tables(dry_run" in s)
+        self.assertIn("'embeddings', 'embeddings_cms_regs'", function_sql)
+
+    async def test_skips_cleanup_until_pg_cron_is_loaded_for_this_database(self):
+        for preload, cron_database in (("pg_stat_statements", None), ("pg_stat_statements,pg_cron", "postgres")):
+            with self.subTest(preload=preload, cron_database=cron_database):
+                statements = await self._run_bootstrap(preload, cron_database)
+                self.assertFalse(any("pg_cron" in s or "drop_old_tables" in s for s in statements))
 
 
 if __name__ == "__main__":
